@@ -51,7 +51,7 @@ func validSettings(s settings) error {
 		return fmt.Errorf("remote endpoints require HTTPS")
 	}
 	if s.Provider == "ollama" && !local {
-		return fmt.Errorf("Ollama must use a local endpoint")
+		return fmt.Errorf("ollama must use a local endpoint")
 	}
 	return nil
 }
@@ -235,7 +235,7 @@ func startOllama(s settings) (*exec.Cmd, error) {
 	}
 	executable := ollamaExecutable(s.Folder)
 	if executable == "" {
-		return nil, fmt.Errorf("Ollama executable not found. Install Ollama, or select its installation folder")
+		return nil, fmt.Errorf("ollama executable not found. Install Ollama, or select its installation folder")
 	}
 	cmd := exec.Command(executable, "serve")
 	cmd.Env = append(os.Environ(), "OLLAMA_HOST=127.0.0.1:11435", "OLLAMA_MODELS="+folder, "OLLAMA_NO_CLOUD=1")

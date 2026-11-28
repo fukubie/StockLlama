@@ -59,7 +59,7 @@ func legalMove(pos *chess.Position, text string) (*chess.Move, error) {
 			return m, nil
 		}
 	}
-	return nil, fmt.Errorf("Illegal move. Select a highlighted square or enter SAN / UCI")
+	return nil, fmt.Errorf("illegal move. Select a highlighted square or enter SAN / UCI")
 }
 func gameAt(fen string) (*chess.Game, error) {
 	option, err := chess.FEN(fen)
@@ -95,7 +95,7 @@ func getJSON(ctx context.Context, client *http.Client, url string, target any) e
 func chessComError(err error) error {
 	var status statusError
 	if errors.As(err, &status) {
-		return fmt.Errorf("Chess.com returned %d; check username or try again later", int(status))
+		return fmt.Errorf("chess.com returned %d; check username or try again later", int(status))
 	}
 	if errors.Is(err, errRequest) {
 		return fmt.Errorf("cannot reach Chess.com; check internet or import a file")
