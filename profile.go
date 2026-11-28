@@ -152,8 +152,18 @@ func parsePGN(text string) ([]rawGame, error) {
 	starts := pgnTagPair.FindAllStringIndex(text, -1)
 	offsets := []int{0}
 	previous := 0
+	// PGN comments do not nest, so one flag tells whether a header-like line is inside { }.
+	inComment := false
 	for _, s := range starts {
-		if hasMovetext(text[previous:s[0]]) {
+		for _, c := range text[previous:s[0]] {
+			switch c {
+			case '{':
+				inComment = true
+			case '}':
+				inComment = false
+			}
+		}
+		if !inComment && hasMovetext(text[previous:s[0]]) {
 			offsets = append(offsets, s[0])
 		}
 		previous = s[0]

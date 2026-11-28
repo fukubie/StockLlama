@@ -201,6 +201,22 @@ func TestPGNWrappedCommentStartingWithAnnotation(t *testing.T) {
 		}
 	}
 }
+
+func TestPGNWrappedCommentStartingWithTagPair(t *testing.T) {
+	game := "[Event \"A\"]\n\n1. e4 { quoted header:\n[Site \"x\"]\nend } e5 *"
+	for _, tc := range []struct {
+		text string
+		want int
+	}{
+		{game, 1},
+		{game + "\n\n" + game, 2},
+	} {
+		g, err := parsePGN(tc.text)
+		if err != nil || len(g) != tc.want {
+			t.Fatalf("got %d games, want %d: %v", len(g), tc.want, err)
+		}
+	}
+}
 func TestImports(t *testing.T) {
 	games, _ := json.Marshal([]rawGame{{PGN: demo}})
 	wrapped, _ := json.Marshal(map[string]any{"games": []rawGame{{PGN: demo}}})
