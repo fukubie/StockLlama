@@ -246,7 +246,7 @@ func TestInstallEngineReleaseErrorsNameGitHub(t *testing.T) {
 			apiClient = &http.Client{Transport: tc.rt}
 			t.Cleanup(func() { apiClient = original })
 			_, err := installEngine(context.Background())
-			if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), "Chess.com") {
+			if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(strings.ToLower(err.Error()), "chess.com") {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
 		})
