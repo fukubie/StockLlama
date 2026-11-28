@@ -46,7 +46,7 @@ func enginePath() string {
 
 func newEngine(path string) (*engine, error) {
 	if path == "" {
-		return nil, fmt.Errorf("Stockfish not found. Install it in Settings")
+		return nil, fmt.Errorf("stockfish not found. Install it in Settings")
 	}
 	if abs, e := filepath.Abs(path); e == nil {
 		if _, e = os.Stat(abs); e == nil {
@@ -116,13 +116,13 @@ func (e *engine) until(want string) error {
 		select {
 		case s, ok := <-e.lines:
 			if !ok {
-				return fmt.Errorf("Stockfish stopped unexpectedly")
+				return fmt.Errorf("stockfish stopped unexpectedly")
 			}
 			if strings.HasPrefix(s, want) {
 				return nil
 			}
 		case <-timer.C:
-			return fmt.Errorf("Stockfish timed out")
+			return fmt.Errorf("stockfish timed out")
 		}
 	}
 }
@@ -140,7 +140,7 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 		select {
 		case line, ok := <-e.lines:
 			if !ok {
-				return result, fmt.Errorf("Stockfish stopped unexpectedly")
+				return result, fmt.Errorf("stockfish stopped unexpectedly")
 			}
 			f := strings.Fields(line)
 			for i := 0; i+2 < len(f); i++ {
@@ -161,7 +161,7 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 				return result, nil
 			}
 		case <-timer.C:
-			return result, fmt.Errorf("Stockfish search timed out")
+			return result, fmt.Errorf("stockfish search timed out")
 		}
 	}
 }

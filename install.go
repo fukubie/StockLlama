@@ -87,11 +87,11 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("engine download cancelled or timed out: %w", ctx.Err())
 		}
-		return "", fmt.Errorf("Stockfish download failed")
+		return "", fmt.Errorf("stockfish download failed")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return "", fmt.Errorf("Stockfish download returned %d", res.StatusCode)
+		return "", fmt.Errorf("stockfish download returned %d", res.StatusCode)
 	}
 	os.MkdirAll("engines", 0700)
 	file, err := os.CreateTemp("engines", "download-*")
