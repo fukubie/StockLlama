@@ -155,12 +155,17 @@ func parsePGN(text string) ([]rawGame, error) {
 	// PGN comments do not nest, so one flag tells whether a header-like line is inside { }.
 	inComment := false
 	for _, s := range starts {
-		for _, c := range text[previous:s[0]] {
-			switch c {
-			case '{':
-				inComment = true
-			case '}':
-				inComment = false
+		for _, line := range strings.Split(text[previous:s[0]], "\n") {
+			if strings.HasPrefix(line, "%") {
+				continue
+			}
+			for _, c := range line {
+				switch c {
+				case '{':
+					inComment = true
+				case '}':
+					inComment = false
+				}
 			}
 		}
 		if !inComment && hasMovetext(text[previous:s[0]]) {
