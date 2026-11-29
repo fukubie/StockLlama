@@ -347,6 +347,14 @@ func TestPGNPercentEscapeLineWithBrace(t *testing.T) {
 	}
 }
 
+func TestPGNCommentWrappedOntoPercentLine(t *testing.T) {
+	text := "[Event \"A\"]\n\n1. e4 { win chance is 80\n% here } e5 2. Nf3 *\n\n[Event \"B\"]\n\n1. d4 d5 *"
+	g, err := parsePGN(text)
+	if err != nil || len(g) != 2 {
+		t.Fatalf("got %d games, want 2: %v", len(g), err)
+	}
+}
+
 func TestPGNPercentEscapeLineBetweenGames(t *testing.T) {
 	text := "[Event \"A\"]\n\n1. e4 e5 *\n\n% separator\n\n[Event \"B\"]\n\n1. d4 d5 *"
 	g, err := parsePGN(text)

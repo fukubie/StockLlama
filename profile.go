@@ -156,7 +156,8 @@ func parsePGN(text string) ([]rawGame, error) {
 	inComment := false
 	for _, s := range starts {
 		for _, line := range strings.Split(text[previous:s[0]], "\n") {
-			if strings.HasPrefix(line, "%") {
+			// A % line is an escape line only outside a comment; inside one it is comment text.
+			if !inComment && strings.HasPrefix(line, "%") {
 				continue
 			}
 			for _, c := range line {
