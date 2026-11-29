@@ -58,6 +58,27 @@ func TestSecurity(t *testing.T) {
 			}
 		})
 	}
+	for _, path := range []string{"/", "/api/settings"} {
+		t.Run("headers "+path, func(t *testing.T) {
+			r := httptest.NewRequest("GET", path, nil)
+			r.Host = "127.0.0.1:8765"
+			r.Header.Set("X-StockLlama", a.token)
+			w := httptest.NewRecorder()
+			a.handler().ServeHTTP(w, r)
+			if w.Code != 200 {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			for k, v := range map[string]string{
+				"Referrer-Policy":              "no-referrer",
+				"Cross-Origin-Opener-Policy":   "same-origin",
+				"Cross-Origin-Resource-Policy": "same-origin",
+			} {
+				if got := w.Header().Get(k); got != v {
+					t.Errorf("%s = %q, want %q", k, got, v)
+				}
+			}
+		})
+	}
 }
 func TestWriteJSONLogsEncodeError(t *testing.T) {
 	var logs bytes.Buffer
