@@ -60,14 +60,33 @@ func recommendedGames(games []rawGame) int {
 	return max(1, count)
 }
 
-// Called while the app mutex is held so only one search uses this engine at a time.
+// startEngine starts the play engine. Tests replace it with a fake.
+var startEngine = func(path string) (searchEngine, error) {
+	e, err := newEngine(path)
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// Analyse searches with the shared play engine and starts it on first use.
+// Callers must not hold a.mu. a.mu and a.engineMu are never held together.
 func (a *app) Analyse(fen string, ms int) (evaluation, error) {
+	a.mu.Lock()
+	path := a.settings.Engine
+	a.mu.Unlock()
+	a.engineMu.Lock()
+	defer a.engineMu.Unlock()
+	if a.playEngine != nil && a.playPath != path {
+		a.playEngine.Close()
+		a.playEngine = nil
+	}
 	if a.playEngine == nil {
-		e, err := newEngine(a.settings.Engine)
+		e, err := startEngine(path)
 		if err != nil {
 			return evaluation{}, err
 		}
-		a.playEngine = e
+		a.playEngine, a.playPath = e, path
 	}
 	value, err := a.playEngine.Analyse(fen, ms)
 	if err != nil {
@@ -76,7 +95,11 @@ func (a *app) Analyse(fen string, ms int) (evaluation, error) {
 	}
 	return value, err
 }
+
+// closeEngine stops the play engine. Callers must not hold a.mu.
 func (a *app) closeEngine() {
+	a.engineMu.Lock()
+	defer a.engineMu.Unlock()
 	if a.playEngine != nil {
 		a.playEngine.Close()
 		a.playEngine = nil

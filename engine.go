@@ -20,6 +20,10 @@ type evaluation struct {
 type analyser interface {
 	Analyse(string, int) (evaluation, error)
 }
+type searchEngine interface {
+	analyser
+	Close()
+}
 type engine struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser

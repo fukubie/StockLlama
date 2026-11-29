@@ -556,3 +556,68 @@ func TestCheckAddr(t *testing.T) {
 		}
 	}
 }
+
+// slowEngine blocks each search until the test sends on release.
+type slowEngine struct{ searching, release chan struct{} }
+
+func (e *slowEngine) Analyse(fen string, ms int) (evaluation, error) {
+	e.searching <- struct{}{}
+	<-e.release
+	g, err := gameAt(fen)
+	if err != nil {
+		return evaluation{}, err
+	}
+	return evaluation{Move: g.ValidMoves()[0].String()}, nil
+}
+func (e *slowEngine) Close() {}
+
+func expectQuickState(t *testing.T, a *app) {
+	t.Helper()
+	for _, path := range []string{"/api/state", "/api/progress"} {
+		got := make(chan int, 1)
+		go func() { code, _ := request(t, a, "GET", path, nil); got <- code }()
+		select {
+		case code := <-got:
+			if code != 200 {
+				t.Fatal(path, code)
+			}
+		case <-time.After(100 * time.Millisecond):
+			t.Fatalf("%s blocked while the engine was busy", path)
+		}
+	}
+}
+func TestSlowEngineDoesNotBlockState(t *testing.T) {
+	starting, started := make(chan struct{}), make(chan struct{})
+	e := &slowEngine{searching: make(chan struct{}), release: make(chan struct{})}
+	old := startEngine
+	startEngine = func(string) (searchEngine, error) { starting <- struct{}{}; <-started; return e, nil }
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	p := fixture(t)
+	p.Moves = map[string]map[string]int{}
+	a.current = p
+	a.settings.Engine = "fake-stockfish"
+
+	done := make(chan int, 1)
+	go func() {
+		code, _ := request(t, a, "POST", "/api/play", map[string]any{"reset": true, "color": "black"})
+		done <- code
+	}()
+	<-starting
+	expectQuickState(t, a)
+	close(started)
+	<-e.searching
+	expectQuickState(t, a)
+	e.release <- struct{}{}
+	if code := <-done; code != 200 || len(a.game.Moves()) != 1 {
+		t.Fatal("play failed", code)
+	}
+
+	go func() { code, _ := request(t, a, "POST", "/api/hint", map[string]any{}); done <- code }()
+	<-e.searching
+	expectQuickState(t, a)
+	e.release <- struct{}{}
+	if code := <-done; code != 200 {
+		t.Fatal("hint failed", code)
+	}
+}

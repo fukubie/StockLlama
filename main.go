@@ -50,7 +50,10 @@ type app struct {
 	token          string
 	ollama         *managedOllama
 	ollamaStopping bool
-	playEngine     *engine
+	// engineMu guards playEngine and playPath, so searches never hold mu.
+	engineMu   sync.Mutex
+	playEngine searchEngine
+	playPath   string
 }
 
 type managedOllama struct {
@@ -342,9 +345,7 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
-		if s.Engine != a.settings.Engine {
-			a.closeEngine()
-		}
+		// Analyse restarts the play engine when the engine path changes.
 		a.settings = s
 		writeJSON(w, map[string]bool{"saved": true, "has_key": s.APIKey != ""})
 	})
@@ -371,25 +372,25 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.current == nil {
+		p, busy, fen := a.current, a.job.Busy, a.game.FEN()
+		a.mu.Unlock()
+		if p == nil {
 			fail(w, fmt.Errorf("load a player first"))
 			return
 		}
-		if a.job.Busy {
+		if busy {
 			fail(w, fmt.Errorf("wait for analysis to finish"))
 			return
 		}
-		pos := a.game.Position()
-		if in.Mode == "drill" && in.Index >= 0 && in.Index < len(a.current.Puzzles) {
-			g, err := gameAt(a.current.Puzzles[in.Index].FEN)
-			if err != nil {
-				fail(w, errBadDrill)
-				return
-			}
-			pos = g.Position()
+		if in.Mode == "drill" && in.Index >= 0 && in.Index < len(p.Puzzles) {
+			fen = p.Puzzles[in.Index].FEN
 		}
-		text, err := positionAdvice(a.current, pos, a)
+		g, err := gameAt(fen)
+		if err != nil {
+			fail(w, errBadDrill)
+			return
+		}
+		text, err := positionAdvice(p, g.Position(), a)
 		if err != nil {
 			fail(w, err)
 			return
@@ -455,9 +456,9 @@ func (a *app) handler() http.Handler {
 				return err
 			}
 			e.Close()
+			a.closeEngine()
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			a.closeEngine()
 			a.settings.Engine = path
 			s := a.settings
 			s.APIKey = ""
@@ -579,28 +580,25 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		a.mu.Lock()
-		p, s := a.current, a.settings
-		g := a.game.Clone()
+		p, s, busy, fen := a.current, a.settings, a.job.Busy, a.game.FEN()
+		a.mu.Unlock()
 		if p != nil && in.Mode == "drill" && in.Index >= 0 && in.Index < len(p.Puzzles) {
-			var err error
-			if g, err = gameAt(p.Puzzles[in.Index].FEN); err != nil {
-				a.mu.Unlock()
-				fail(w, errBadDrill)
-				return
-			}
+			fen = p.Puzzles[in.Index].FEN
+		}
+		g, err := gameAt(fen)
+		if err != nil {
+			fail(w, errBadDrill)
+			return
 		}
 		if p == nil {
-			a.mu.Unlock()
 			fail(w, fmt.Errorf("load a player first"))
 			return
 		}
-		if a.job.Busy {
-			a.mu.Unlock()
+		if busy {
 			fail(w, fmt.Errorf("wait for analysis to finish"))
 			return
 		}
 		facts, err := positionAdvice(p, g.Position(), a)
-		a.mu.Unlock()
 		if err != nil {
 			fail(w, err)
 			return
@@ -664,7 +662,21 @@ func (a *app) handler() http.Handler {
 		}
 		message := "Your move"
 		if a.game.Outcome() == chess.NoOutcome && a.game.Position().Turn() != a.human {
-			m, source, err := chooseMove(a.game.Position(), a.current, a)
+			// Search on a copy without holding a.mu, then check nobody moved or reset meanwhile.
+			game, pos, p := a.game, a.game.Position(), a.current
+			g, err := gameAt(a.game.FEN())
+			if err != nil {
+				a.game = snapshot
+				fail(w, err)
+				return
+			}
+			a.mu.Unlock()
+			m, source, err := chooseMove(g.Position(), p, a)
+			a.mu.Lock()
+			if a.game != game || a.game.Position() != pos {
+				fail(w, fmt.Errorf("the game changed during the search; try again"))
+				return
+			}
 			if err != nil {
 				a.game = snapshot
 				fail(w, err)
