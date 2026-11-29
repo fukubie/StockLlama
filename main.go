@@ -158,21 +158,40 @@ func (a *app) profiles() []string {
 	}
 	return names
 }
-func (a *app) state() map[string]any {
+
+type stateResponse struct {
+	Board            boardResponse           `json:"board"`
+	Engine_installed bool                    `json:"engine_installed"`
+	Has_key          bool                    `json:"has_key"`
+	Job              job                     `json:"job"`
+	Profile          *profileSummaryResponse `json:"profile"`
+	Profiles         []string                `json:"profiles"`
+	Settings         settings                `json:"settings"`
+}
+type boardResponse struct {
+	Fen     string        `json:"fen"`
+	Human   string        `json:"human"`
+	Legal   []string      `json:"legal"`
+	Message string        `json:"message"`
+	Outcome chess.Outcome `json:"outcome"`
+	Turn    string        `json:"turn"`
+}
+
+func (a *app) state() stateResponse {
 	settings := a.settings
 	hasKey := settings.APIKey != ""
 	settings.APIKey = ""
 	settings.Folder = ""
 	settings.Engine = ""
-	return map[string]any{"settings": settings, "has_key": hasKey, "profile": profileSummary(a.current), "profiles": a.profiles(), "job": a.job, "board": a.board(""), "engine_installed": a.settings.Engine != ""}
+	return stateResponse{Settings: settings, Has_key: hasKey, Profile: profileSummary(a.current), Profiles: a.profiles(), Job: a.job, Board: a.board(""), Engine_installed: a.settings.Engine != ""}
 }
-func (a *app) board(message string) map[string]any {
+func (a *app) board(message string) boardResponse {
 	pos := a.game.Position()
 	moves := []string{}
 	for _, m := range a.game.ValidMoves() {
 		moves = append(moves, m.String())
 	}
-	return map[string]any{"fen": pos.String(), "legal": moves, "turn": strings.ToLower(pos.Turn().Name()), "human": strings.ToLower(a.human.Name()), "outcome": a.game.Outcome(), "message": message}
+	return boardResponse{Fen: pos.String(), Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
 }
 func (a *app) begin(message string, fn func() error) error {
 	if a.job.Busy {
