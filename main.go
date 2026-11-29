@@ -670,9 +670,13 @@ func (a *app) handler() http.Handler {
 				fail(w, err)
 				return
 			}
-			a.mu.Unlock()
-			m, source, err := chooseMove(g.Position(), p, a)
-			a.mu.Lock()
+			var m *chess.Move
+			var source string
+			func() {
+				a.mu.Unlock()
+				defer a.mu.Lock() // re-lock even on panic, so the deferred Unlock stays balanced
+				m, source, err = chooseMove(g.Position(), p, a)
+			}()
 			if a.game != game || a.game.Position() != pos {
 				fail(w, fmt.Errorf("the game changed during the search; try again"))
 				return

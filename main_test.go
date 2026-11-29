@@ -621,3 +621,68 @@ func TestSlowEngineDoesNotBlockState(t *testing.T) {
 		t.Fatal("hint failed", code)
 	}
 }
+
+type countEngine struct{ closed int }
+
+func (e *countEngine) Analyse(fen string, ms int) (evaluation, error) {
+	g, _ := gameAt(fen)
+	return evaluation{Move: g.ValidMoves()[0].String()}, nil
+}
+func (e *countEngine) Close() { e.closed++ }
+
+func TestPlayGameChangedDuringSearch(t *testing.T) {
+	e := &slowEngine{searching: make(chan struct{}), release: make(chan struct{})}
+	old := startEngine
+	startEngine = func(string) (searchEngine, error) { return e, nil }
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	p := fixture(t)
+	p.Moves = map[string]map[string]int{}
+	a.current = p
+	a.settings.Engine = "fake"
+	type res struct {
+		code int
+		body []byte
+	}
+	done := make(chan res, 1)
+	go func() {
+		c, b := request(t, a, "POST", "/api/play", map[string]any{"reset": true, "color": "black"})
+		done <- res{c, b}
+	}()
+	<-e.searching
+	if c, _ := request(t, a, "POST", "/api/play", map[string]any{"reset": true, "color": "white"}); c != 200 {
+		t.Fatal("reset", c)
+	}
+	e.release <- struct{}{}
+	r := <-done
+	if r.code != 400 || !strings.Contains(string(r.body), "game changed") || len(a.game.Moves()) != 0 {
+		t.Fatal(r.code, string(r.body), len(a.game.Moves()))
+	}
+}
+
+func TestEnginePathChangeRestarts(t *testing.T) {
+	var started []string
+	var engines []*countEngine
+	old := startEngine
+	startEngine = func(p string) (searchEngine, error) {
+		started = append(started, p)
+		e := &countEngine{}
+		engines = append(engines, e)
+		return e, nil
+	}
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	a.settings.Engine = "one"
+	fen := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	a.Analyse(fen, 1)
+	a.Analyse(fen, 1)
+	a.settings.Engine = "two"
+	a.Analyse(fen, 1)
+	if len(started) != 2 || started[1] != "two" || engines[0].closed != 1 {
+		t.Fatal(started, engines[0].closed)
+	}
+	a.closeEngine()
+	if engines[1].closed != 1 {
+		t.Fatal("not closed")
+	}
+}
