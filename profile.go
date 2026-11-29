@@ -196,6 +196,9 @@ var pgnTagPair = regexp.MustCompile(`(?m)^\s*\[[A-Za-z0-9_]+\s*"`)
 // hasMovetext reports whether s contains a non-blank line that is not a header.
 func hasMovetext(s string) bool {
 	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, "%") {
+			continue
+		}
 		line = strings.TrimSpace(line)
 		if line != "" && !pgnTagPair.MatchString(line) {
 			return true

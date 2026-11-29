@@ -330,3 +330,11 @@ func TestFetchErrorsNameChessCom(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestPGNPercentEscapeLine(t *testing.T) {
+	text := "% exported by tool\n\n[Event \"A\"]\n[Result \"*\"]\n\n1. e4 e5 *"
+	g, err := parsePGN(text)
+	if err != nil || len(g) != 1 {
+		t.Fatalf("got %d games, want 1: %v", len(g), err)
+	}
+}
