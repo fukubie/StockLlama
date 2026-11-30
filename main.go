@@ -228,7 +228,7 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 	if filename != "" {
 		games, p, err = importData(filename, []byte(content))
 	} else {
-		games, _, err = a.recent(ctx, username)
+		games, _, err = a.recent(ctx, username, true)
 		if err == nil {
 			if limit == 0 {
 				limit = recommendedGames(games)
@@ -324,10 +324,10 @@ func (a *app) handler() http.Handler {
 					return
 				}
 				games = games[:min(8, len(games))]
-				err = atomicJSON(filepath.Join(a.dir, "games", strings.ToLower(in.Username)+".json"), sample{games, time.Now().Unix()})
+				err = atomicJSON(filepath.Join(a.dir, "games", strings.ToLower(in.Username)+".json"), sample{games, time.Now().Unix(), true})
 			}
 		} else {
-			games, cached, err = a.recent(r.Context(), in.Username)
+			games, cached, err = a.recent(r.Context(), in.Username, false)
 		}
 		if err != nil {
 			fail(w, err)

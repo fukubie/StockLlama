@@ -16,15 +16,19 @@ import (
 type sample struct {
 	Games   []rawGame `json:"games"`
 	Fetched int64     `json:"fetched"`
+	File    bool      `json:"file,omitempty"`
 }
 
-func (a *app) recent(ctx context.Context, username string) ([]rawGame, bool, error) {
+// recent returns the saved sample for username when it is fresh, otherwise
+// downloads recent games from Chess.com. A sample saved from a file import is
+// reused only when allowFile is set, so imports never stand in for downloads.
+func (a *app) recent(ctx context.Context, username string, allowFile bool) ([]rawGame, bool, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, false, fmt.Errorf("enter a valid username")
 	}
 	path := filepath.Join(a.dir, "games", strings.ToLower(username)+".json")
 	var saved sample
-	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && time.Since(time.Unix(saved.Fetched, 0)) < 24*time.Hour {
+	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < 24*time.Hour {
 		return saved.Games, true, nil
 	}
 	games, err := fetchGames(ctx, &http.Client{Timeout: 12 * time.Second}, "https://api.chess.com/pub/player", username, 8)
@@ -34,7 +38,7 @@ func (a *app) recent(ctx context.Context, username string) ([]rawGame, bool, err
 	if len(games) == 0 {
 		return nil, false, fmt.Errorf("no recent standard games found")
 	}
-	if err = atomicJSON(path, sample{games, time.Now().Unix()}); err != nil {
+	if err = atomicJSON(path, sample{games, time.Now().Unix(), false}); err != nil {
 		return nil, false, fmt.Errorf("cannot save recent games")
 	}
 	return games, false, nil

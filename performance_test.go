@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,8 +89,8 @@ func TestRecommendationUsesAvailableGames(t *testing.T) {
 func TestCachedGamesWorkOffline(t *testing.T) {
 	a := newApp(t.TempDir())
 	path := filepath.Join(a.dir, "games", "target.json")
-	atomicJSON(path, sample{[]rawGame{{PGN: demo}}, time.Now().Unix()})
-	games, cached, err := a.recent(context.Background(), "Target")
+	atomicJSON(path, sample{[]rawGame{{PGN: demo}}, time.Now().Unix(), false})
+	games, cached, err := a.recent(context.Background(), "Target", false)
 	if err != nil || !cached || len(games) != 1 {
 		t.Fatal(games, cached, err)
 	}
@@ -98,15 +99,34 @@ func TestCachedGamesWorkOffline(t *testing.T) {
 		t.Fatal(code, string(data))
 	}
 }
-func TestPreviewImportsThenReusesCache(t *testing.T) {
+func TestPreviewImportKeepsChessComCacheClean(t *testing.T) {
 	a := newApp(t.TempDir())
 	code, data := request(t, a, "POST", "/api/preview", map[string]string{"username": "Target", "filename": "games.pgn", "content": demo})
 	if code != 200 {
 		t.Fatal(string(data))
 	}
-	_, cached, err := a.recent(context.Background(), "Target")
-	if err != nil || !cached {
-		t.Fatal(err)
+	games, cached, err := a.recent(context.Background(), "Target", true)
+	if err != nil || !cached || len(games) != 1 || games[0].PGN != demo {
+		t.Fatal("analysis did not reuse the imported sample", games, cached, err)
+	}
+	calls := 0
+	original := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"games":[{"pgn":"downloaded","end_time":1}]}`
+		if strings.HasSuffix(r.URL.Path, "/archives") {
+			body = `{"archives":["https://api.chess.com/pub/player/target/games/2026/01"]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = original })
+	code, data = request(t, a, "POST", "/api/preview", map[string]string{"username": "Target"})
+	if code != 200 || !strings.Contains(string(data), `"cached":false`) || calls != 2 {
+		t.Fatal("Chess.com fetch reused the imported file", code, string(data), calls)
+	}
+	games, cached, err = a.recent(context.Background(), "Target", true)
+	if err != nil || !cached || len(games) != 1 || games[0].PGN != "downloaded" {
+		t.Fatal("analysis did not use the downloaded sample", games, cached, err)
 	}
 }
 func TestPrivatePathsAndSmallState(t *testing.T) {
