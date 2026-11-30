@@ -133,8 +133,9 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 			return nil
 		}
 		// Extract next to the target and rename it into place, so a failed
-		// extraction never leaves a partial file at the target.
-		f, e := os.CreateTemp("engines", "stockfish-*")
+		// extraction never leaves a partial file at the target. The temp name
+		// must not contain "stockfish", or enginePath could pick a leftover.
+		f, e := os.CreateTemp("engines", "extract-*")
 		if e != nil {
 			return e
 		}
