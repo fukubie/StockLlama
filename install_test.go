@@ -442,3 +442,38 @@ func TestInstallEngineDownloadErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallEngineInterruptedExtractionKeepsOldEngine(t *testing.T) {
+	inTempDir(t)
+	engine := filepath.Join("engines", "stockfish-local")
+	if runtime.GOOS == "windows" {
+		engine += ".exe"
+	}
+	if err := os.MkdirAll("engines", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(engine, []byte("old engine"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Cut the tar stream halfway through the engine, so reading it fails
+	// after part of the new engine has been extracted.
+	var tarball bytes.Buffer
+	tw := tar.NewWriter(&tarball)
+	body := strings.Repeat("new engine ", 10000)
+	tw.WriteHeader(&tar.Header{Name: "stockfish/stockfish-test", Mode: 0700, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	tw.Write([]byte(body))
+	var archive bytes.Buffer
+	gz := gzip.NewWriter(&archive)
+	gz.Write(tarball.Bytes()[:512+len(body)/2])
+	gz.Close()
+
+	if _, err := installArchive(t, ".tar.gz", archive.Bytes()); err == nil {
+		t.Fatal("want an error for a truncated archive")
+	}
+	if got, _ := os.ReadFile(engine); string(got) != "old engine" {
+		t.Fatalf("engine contains %d bytes, want the old engine", len(got))
+	}
+	if entries, _ := os.ReadDir("engines"); len(entries) != 1 {
+		t.Fatalf("files left after a failed extraction: %v", entries)
+	}
+}
