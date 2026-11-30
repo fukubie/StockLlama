@@ -132,12 +132,24 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 		if target == "" {
 			return nil
 		}
-		f, e := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0700)
+		// Extract next to the target and rename it into place, so a failed
+		// extraction never leaves a partial file at the target. The temp name
+		// must not contain "stockfish", or enginePath could pick a leftover.
+		f, e := os.CreateTemp("engines", "extract-*")
 		if e != nil {
 			return e
 		}
-		defer f.Close()
+		defer os.Remove(f.Name())
 		_, e = io.Copy(f, io.LimitReader(r, 150<<20))
+		if c := f.Close(); e == nil {
+			e = c
+		}
+		if e == nil {
+			e = os.Chmod(f.Name(), 0700)
+		}
+		if e == nil {
+			e = os.Rename(f.Name(), target)
+		}
 		return e
 	}
 	if strings.HasSuffix(name, ".zip") {

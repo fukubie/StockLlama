@@ -473,6 +473,8 @@ func (a *app) handler() http.Handler {
 		err := a.begin("Downloading official Stockfish…", func() error {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
+			// Stop the play engine so Windows lets the install replace its file.
+			a.closeEngine()
 			path, err := installEngine(ctx, func(percent int) { a.mu.Lock(); a.job.Percent = min(95, percent); a.mu.Unlock() })
 			if err != nil {
 				return err
