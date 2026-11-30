@@ -151,11 +151,7 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 				if f[i] == "score" {
 					n, _ := strconv.Atoi(f[i+2])
 					if f[i+1] == "mate" {
-						if n > 0 {
-							n = 10000
-						} else {
-							n = -10000
-						}
+						n = mateScore(n)
 					}
 					result.CP = n
 				}
@@ -168,5 +164,16 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 			return result, fmt.Errorf("stockfish search timed out")
 		}
 	}
+}
+
+// mateScore turns a UCI "score mate N" into a centipawn-like value. Shorter
+// mates score further from zero, so mate in 1 beats mate in 5 and being mated
+// in 1 is worse than being mated in 5. "mate 0" means the side to move is
+// already mated. The result stays far above any normal centipawn score.
+func mateScore(n int) int {
+	if n > 0 {
+		return 10000 - n
+	}
+	return -10000 - n
 }
 func (e *engine) Close() { e.cancel(); e.in.Close(); e.cmd.Wait() }
