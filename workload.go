@@ -84,18 +84,18 @@ func (a *app) closeEngine() {
 }
 
 type profileSummaryResponse struct {
-	Analysed_moves int            `json:"analysed_moves"`
-	Games          int            `json:"games"`
-	Notes          string         `json:"notes"`
-	Openings       map[string]int `json:"openings"`
-	Puzzle_count   int            `json:"puzzle_count"`
-	Record         map[string]int `json:"record"`
-	Username       string         `json:"username"`
+	AnalysedMoves int            `json:"analysed_moves"`
+	Games         int            `json:"games"`
+	Notes         string         `json:"notes"`
+	Openings      map[string]int `json:"openings"`
+	PuzzleCount   int            `json:"puzzle_count"`
+	Record        map[string]int `json:"record"`
+	Username      string         `json:"username"`
 }
 
 func profileSummary(p *profile) *profileSummaryResponse {
 	if p == nil {
 		return nil
 	}
-	return &profileSummaryResponse{Username: p.Username, Games: p.Games, Analysed_moves: p.Analysed, Puzzle_count: len(p.Puzzles), Openings: p.Openings, Record: p.Record, Notes: report(p)}
+	return &profileSummaryResponse{Username: p.Username, Games: p.Games, AnalysedMoves: p.Analysed, PuzzleCount: len(p.Puzzles), Openings: p.Openings, Record: p.Record, Notes: report(p)}
 }

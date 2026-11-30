@@ -160,13 +160,13 @@ func (a *app) profiles() []string {
 }
 
 type stateResponse struct {
-	Board            boardResponse           `json:"board"`
-	Engine_installed bool                    `json:"engine_installed"`
-	Has_key          bool                    `json:"has_key"`
-	Job              job                     `json:"job"`
-	Profile          *profileSummaryResponse `json:"profile"`
-	Profiles         []string                `json:"profiles"`
-	Settings         settings                `json:"settings"`
+	Board           boardResponse           `json:"board"`
+	EngineInstalled bool                    `json:"engine_installed"`
+	HasKey          bool                    `json:"has_key"`
+	Job             job                     `json:"job"`
+	Profile         *profileSummaryResponse `json:"profile"`
+	Profiles        []string                `json:"profiles"`
+	Settings        settings                `json:"settings"`
 }
 type boardResponse struct {
 	Fen     string        `json:"fen"`
@@ -183,7 +183,7 @@ func (a *app) state() stateResponse {
 	settings.APIKey = ""
 	settings.Folder = ""
 	settings.Engine = ""
-	return stateResponse{Settings: settings, Has_key: hasKey, Profile: profileSummary(a.current), Profiles: a.profiles(), Job: a.job, Board: a.board(""), Engine_installed: a.settings.Engine != ""}
+	return stateResponse{Settings: settings, HasKey: hasKey, Profile: profileSummary(a.current), Profiles: a.profiles(), Job: a.job, Board: a.board(""), EngineInstalled: a.settings.Engine != ""}
 }
 func (a *app) board(message string) boardResponse {
 	pos := a.game.Position()
