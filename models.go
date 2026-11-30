@@ -55,6 +55,24 @@ func validSettings(s settings) error {
 	}
 	return nil
 }
+
+// validEngine checks a Stockfish path without running it. Empty means none.
+func validEngine(path string) error {
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("enter the full path to the stockfish executable")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stockfish executable not found at that path")
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("stockfish path must be a file, not a folder")
+	}
+	return nil
+}
 func modelRequest(ctx context.Context, s settings, method, path string, payload any, target any) error {
 	if err := validSettings(s); err != nil {
 		return err

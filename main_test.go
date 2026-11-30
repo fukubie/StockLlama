@@ -346,6 +346,38 @@ func TestSettingsValidation(t *testing.T) {
 		})
 	}
 }
+func TestEnginePathValidation(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "stockfish")
+	if err := os.WriteFile(file, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path string
+		status     int
+	}{
+		{"empty", "", 200},
+		{"existing file", file, 200},
+		{"missing file", filepath.Join(dir, "missing"), 400},
+		{"directory", dir, 400},
+		{"relative path", "stockfish", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(t.TempDir())
+			a.settings.Engine = "unchanged"
+			code, data := request(t, a, "POST", "/api/settings", settings{Provider: "builtin", Engine: tc.path})
+			if code != tc.status {
+				t.Fatal(code, string(data))
+			}
+		})
+	}
+	// A saved path that predates validation still saves when left unchanged.
+	a := newApp(t.TempDir())
+	a.settings.Engine = filepath.Join("engines", "stockfish-local")
+	if code, data := request(t, a, "POST", "/api/settings", settings{Provider: "builtin", Engine: a.settings.Engine}); code != 200 {
+		t.Fatal(code, string(data))
+	}
+}
 func TestDiskModelDiscovery(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"registry.ollama.ai/library/llama3.1/8b", "registry.ollama.ai/library/qwen3/latest"} {

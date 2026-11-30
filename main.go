@@ -355,6 +355,13 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		s := input.settings
+		// Only check a new path, so a saved legacy relative path still saves.
+		if s.Engine != a.settings.Engine {
+			if err := validEngine(s.Engine); err != nil {
+				fail(w, err)
+				return
+			}
+		}
 		if s.APIKey == "" && !input.ClearKey {
 			s.APIKey = a.settings.APIKey
 		}
