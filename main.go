@@ -171,6 +171,19 @@ type stateResponse struct {
 	Profiles        []string                `json:"profiles"`
 	Settings        settings                `json:"settings"`
 }
+
+// drillResponse is the JSON body of POST /api/drill. Fields are in
+// alphabetical order of their JSON keys so the output matches the map it
+// replaced, which encoding/json wrote with sorted keys.
+type drillResponse struct {
+	Correct bool     `json:"correct"`
+	Fen     string   `json:"fen"`
+	Legal   []string `json:"legal"`
+	Loss    int      `json:"loss"`
+	Message string   `json:"message"`
+	// Solution is only sent after a reveal or a correct answer.
+	Solution string `json:"solution,omitempty"`
+}
 type boardResponse struct {
 	Fen     string        `json:"fen"`
 	Human   string        `json:"human"`
@@ -756,15 +769,13 @@ func (a *app) handler() http.Handler {
 				message = "Try again, or reveal the engine's preferred reply."
 			}
 		}
-		result := map[string]any{"fen": q.FEN, "correct": correct, "message": message, "loss": q.Loss, "legal": []string{}}
-		legal := []string{}
+		result := drillResponse{Correct: correct, Fen: q.FEN, Legal: []string{}, Loss: q.Loss, Message: message}
 		for _, m := range g.ValidMoves() {
-			legal = append(legal, m.String())
+			result.Legal = append(result.Legal, m.String())
 		}
-		result["legal"] = legal
 		if in.Reveal || correct {
 			m, _ := legalMove(g.Position(), q.Best)
-			result["solution"] = (chess.AlgebraicNotation{}).Encode(g.Position(), m)
+			result.Solution = (chess.AlgebraicNotation{}).Encode(g.Position(), m)
 		}
 		writeJSON(w, result)
 	})
