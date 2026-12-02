@@ -89,6 +89,11 @@ func newApp(dir string) *app {
 			log.Printf("warning: settings.json is invalid, using defaults: %v", err)
 		} else {
 			s.APIKey = ""
+			if s.Engine != "" && !filepath.IsAbs(s.Engine) {
+				if absolute, err := filepath.Abs(s.Engine); err == nil {
+					s.Engine = absolute
+				}
+			}
 			a.settings = s
 		}
 	}
