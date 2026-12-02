@@ -584,6 +584,21 @@ func TestModelAndCoachEndpoints(t *testing.T) {
 	if code != 200 || !strings.Contains(string(data), "test:small") {
 		t.Fatal(string(data))
 	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"message", "models"} {
+		if _, ok := got[key]; !ok {
+			t.Fatalf("models response lost key %q: %s", key, data)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatal("models response has unexpected keys", string(data))
+	}
+	if want := `{"message":"Connected. Models discovered from the running service.","models":["test:small"]}`; strings.TrimSpace(string(data)) != want {
+		t.Fatal(string(data))
+	}
 	a.current = fixture(t)
 	a.settings.Provider = "builtin"
 	code, data = request(t, a, "POST", "/api/coach", map[string]any{})
