@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$appUrl = 'http://127.0.0.1:8765'
+$address = if ($env:STOCKLLAMA_ADDR) { $env:STOCKLLAMA_ADDR } else { '127.0.0.1:8765' }
+if ($address -notmatch '^(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$') { throw 'STOCKLLAMA_ADDR must bind to 127.0.0.1, localhost, or [::1], for example 127.0.0.1:8765.' }
+$appUrl = "http://$address"
 try {
     $running = Invoke-RestMethod "$appUrl/health" -TimeoutSec 1
     if ($running.ready) { Start-Process $appUrl -WindowStyle Hidden; exit 0 }
@@ -25,7 +27,7 @@ try {
         if ($appProcess.HasExited) { throw 'StockLlama exited before it was ready.' }
         try { Invoke-RestMethod "$appUrl/health" -TimeoutSec 1 | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 100 }
     }
-    if (!$ready) { throw 'The app did not start. Check that port 8765 is free.' }
+    if (!$ready) { throw "The app did not start. Check that $address is free." }
     Write-Host "StockLlama: $appUrl - press Ctrl+C to stop."
     Start-Process $appUrl -WindowStyle Hidden
     $appProcess.WaitForExit()
