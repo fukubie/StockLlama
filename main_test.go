@@ -29,6 +29,17 @@ func request(t *testing.T, a *app, method, path string, body any) (int, []byte) 
 	a.handler().ServeHTTP(w, r)
 	return w.Code, w.Body.Bytes()
 }
+func TestAppShutdownCancelsContext(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := a.ctx.Err(); err != nil {
+		t.Fatalf("context before shutdown: %v", err)
+	}
+	a.shutdown()
+	if err := a.ctx.Err(); err != context.Canceled {
+		t.Fatalf("context after shutdown: %v, want %v", err, context.Canceled)
+	}
+}
+
 func TestSecurity(t *testing.T) {
 	a := newApp(t.TempDir())
 	for _, tc := range []struct {

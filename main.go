@@ -41,6 +41,8 @@ type job struct {
 	Percent int    `json:"percent"`
 }
 type app struct {
+	ctx            context.Context
+	cancel         context.CancelFunc
 	mu             sync.Mutex
 	settings       settings
 	current        *profile
@@ -78,7 +80,16 @@ func newApp(dir string) *app {
 	if _, err := rand.Read(token); err != nil {
 		panic(err)
 	}
-	a := &app{dir: dir, token: hex.EncodeToString(token), settings: defaultSettings(), game: chess.NewGame(), human: chess.White}
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &app{
+		ctx:      ctx,
+		cancel:   cancel,
+		dir:      dir,
+		token:    hex.EncodeToString(token),
+		settings: defaultSettings(),
+		game:     chess.NewGame(),
+		human:    chess.White,
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
 		s := defaultSettings()
@@ -99,6 +110,11 @@ func newApp(dir string) *app {
 	}
 	return a
 }
+
+func (a *app) shutdown() {
+	a.cancel()
+}
+
 func isLoopbackHost(host string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
@@ -235,7 +251,7 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 	a.mu.Lock()
 	s := a.settings
 	a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Minute)
 	defer cancel()
 	var games []rawGame
 	var p *profile
@@ -486,7 +502,7 @@ func (a *app) handler() http.Handler {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		err := a.begin("Downloading official Stockfish…", func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 			defer cancel()
 			// Stop the play engine so Windows lets the install replace its file.
 			a.closeEngine()
