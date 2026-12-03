@@ -33,6 +33,9 @@ type engine struct {
 
 func enginePath() string {
 	if p := os.Getenv("STOCKFISH_PATH"); p != "" {
+		if abs, e := filepath.Abs(p); e == nil {
+			return abs
+		}
 		return p
 	}
 	if p, e := exec.LookPath("stockfish"); e == nil {

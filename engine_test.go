@@ -175,3 +175,37 @@ func TestEnginePathEmptyWhenNothingFound(t *testing.T) {
 		t.Fatalf("enginePath() = %q, want empty string", got)
 	}
 }
+
+func TestEnginePathReturnsAbsolutePathForRelativeEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	name := "sf"
+	if err := os.WriteFile(name, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STOCKFISH_PATH", "./"+name)
+	got := enginePath()
+	if !filepath.IsAbs(got) {
+		t.Fatalf("enginePath() = %q, want an absolute path", got)
+	}
+	want, err := filepath.Abs(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("enginePath() = %q, want %q", got, want)
+	}
+}
+
+func TestEnginePathReturnsAbsoluteEnvUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	abs := filepath.Join(dir, "stockfish")
+	if err := os.WriteFile(abs, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STOCKFISH_PATH", abs)
+	got := enginePath()
+	if got != abs {
+		t.Fatalf("enginePath() = %q, want %q", got, abs)
+	}
+}
