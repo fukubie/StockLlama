@@ -128,6 +128,33 @@ func TestCorruptSettingsLogWarning(t *testing.T) {
 		})
 	}
 }
+func TestNewAppLoadsSavedEnginePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	relative := filepath.Join("engines", "stockfish-x")
+	absolute := filepath.Join(dir, relative)
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"relative", relative, absolute},
+		{"absolute", absolute, absolute},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := defaultSettings()
+			settings.Engine = tc.path
+			if err := atomicJSON(filepath.Join(dir, "settings.json"), settings); err != nil {
+				t.Fatal(err)
+			}
+			if got := newApp(dir).settings.Engine; got != tc.want {
+				t.Fatalf("engine = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSecretsNeverPersistOrReturn(t *testing.T) {
 	dir := t.TempDir()
 	a := newApp(dir)
