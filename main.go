@@ -173,6 +173,10 @@ type previewResponse struct {
 	Cached      bool `json:"cached"`
 	Recommended int  `json:"recommended"`
 }
+type modelsResponse struct {
+	Message string   `json:"message"`
+	Models  []string `json:"models"`
+}
 type stateResponse struct {
 	Board           boardResponse           `json:"board"`
 	EngineInstalled bool                    `json:"engine_installed"`
@@ -391,7 +395,7 @@ func (a *app) handler() http.Handler {
 		s := a.settings
 		a.mu.Unlock()
 		names, message := detectModels(r.Context(), s)
-		writeJSON(w, map[string]any{"models": names, "message": message})
+		writeJSON(w, modelsResponse{Message: message, Models: names})
 	})
 	mux.HandleFunc("GET /api/hardware", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
