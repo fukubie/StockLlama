@@ -104,6 +104,45 @@ func TestAnalyseScoresMateByDistance(t *testing.T) {
 	}
 }
 
+func TestMateHelpers(t *testing.T) {
+	for n := -20; n <= 20; n++ {
+		cp := mateScore(n)
+		if !isMateScore(cp) {
+			t.Errorf("isMateScore(mateScore(%d)) = false, want true", n)
+		}
+		if got := mateDistance(cp); got != n {
+			t.Errorf("mateDistance(mateScore(%d)) = %d, want %d", n, got, n)
+		}
+	}
+	tests := []struct {
+		name         string
+		cp           int
+		isMate       bool
+		wantDistance int
+	}{
+		{"normal positive", 950, false, 0},
+		{"normal negative", -950, false, 0},
+		{"zero", 0, false, 0},
+		{"just below threshold", 8999, false, 0},
+		{"just above negative threshold", -8999, false, 0},
+		{"threshold", 9000, true, 1000},
+		{"negative threshold", -9000, true, -1000},
+		{"mate in 1", 9999, true, 1},
+		{"mated in 1", -9999, true, -1},
+		{"already mated", -10000, true, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isMateScore(tt.cp); got != tt.isMate {
+				t.Errorf("isMateScore(%d) = %v, want %v", tt.cp, got, tt.isMate)
+			}
+			if got := mateDistance(tt.cp); got != tt.wantDistance {
+				t.Errorf("mateDistance(%d) = %d, want %d", tt.cp, got, tt.wantDistance)
+			}
+		})
+	}
+}
+
 func TestEnginePathReturnsAbsolutePathForBundledEngine(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

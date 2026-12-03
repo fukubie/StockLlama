@@ -181,4 +181,24 @@ func mateScore(n int) int {
 	}
 	return -10000 - n
 }
+
+// isMateScore reports whether cp came from mateScore. Normal centipawn scores
+// stay well below 9000, so they never count as mate scores.
+func isMateScore(cp int) bool {
+	return cp >= 9000 || cp <= -9000
+}
+
+// mateDistance is the inverse of mateScore. It returns the number of moves to
+// mate, positive when the side to move mates and negative or zero when it is
+// mated. It returns 0 for scores that are not mate scores.
+func mateDistance(cp int) int {
+	switch {
+	case !isMateScore(cp):
+		return 0
+	case cp > 0:
+		return 10000 - cp
+	default:
+		return -10000 - cp
+	}
+}
 func (e *engine) Close() { e.cancel(); e.in.Close(); e.cmd.Wait() }
