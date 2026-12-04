@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $address = if ($env:STOCKLLAMA_ADDR) { $env:STOCKLLAMA_ADDR } else { '127.0.0.1:8765' }
 if ($address -notmatch '^(127\.0\.0\.1|localhost|\[::1\]):[0-9]+$') { throw 'STOCKLLAMA_ADDR must bind to 127.0.0.1, localhost, or [::1], for example 127.0.0.1:8765.' }
+if ($address -match ':0+$') { throw 'STOCKLLAMA_ADDR must use a fixed port, for example 127.0.0.1:8765.' }
 $appUrl = "http://$address"
 try {
     $running = Invoke-RestMethod "$appUrl/health" -TimeoutSec 1
