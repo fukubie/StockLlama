@@ -284,6 +284,20 @@ func TestFetchAcrossMonths(t *testing.T) {
 		t.Fatal(g, calls, e)
 	}
 }
+func TestFetchSkipsForeignArchives(t *testing.T) {
+	var server *httptest.Server
+	calls := 0
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		base := server.URL + "/target/games"
+		fmt.Fprintf(w, `{"archives":[%q,%q,%q]}`, server.URL+"/targetx/games/2026/01", base+"/2026/1", base+"/2026/01/x")
+	}))
+	defer server.Close()
+	g, e := fetchGames(context.Background(), server.Client(), server.URL, "target", 2)
+	if e != nil || len(g) != 0 || calls != 1 {
+		t.Fatal(g, calls, e)
+	}
+}
 func TestFetchErrors(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
 	defer s.Close()
