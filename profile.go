@@ -55,6 +55,9 @@ func (h *recentHeap) Pop() any          { old := *h; v := old[len(old)-1]; *h = 
 
 var usernameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,25}$`)
 
+// archiveMonth matches the part of a monthly archive URL after the player's games path.
+var archiveMonth = regexp.MustCompile(`^/\d{4}/\d{2}$`)
+
 func key(pos *chess.Position) string { return strings.Join(strings.Fields(pos.String())[:4], " ") }
 func legalMove(pos *chess.Position, text string) (*chess.Move, error) {
 	for _, m := range pos.ValidMoves() {
@@ -117,10 +120,9 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 		return nil, chessComError(err)
 	}
 	result := []rawGame{}
-	pattern := regexp.MustCompile("^" + regexp.QuoteMeta(base) + `/\d{4}/\d{2}$`)
 	for i := len(archives.Archives) - 1; i >= max(0, len(archives.Archives)-3); i-- {
 		url := archives.Archives[i]
-		if !pattern.MatchString(url) {
+		if !strings.HasPrefix(url, base) || !archiveMonth.MatchString(url[len(base):]) {
 			continue
 		}
 		var month struct {
