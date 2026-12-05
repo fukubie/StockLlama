@@ -73,6 +73,11 @@ func validEngine(path string) error {
 	}
 	return nil
 }
+
+// modelClient is shared so model requests reuse connections. Redirects are
+// not followed so an API key is never sent to another host.
+var modelClient = &http.Client{Timeout: 150 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 func modelRequest(ctx context.Context, s settings, method, path string, payload any, target any) error {
 	if err := validSettings(s); err != nil {
 		return err
@@ -93,8 +98,7 @@ func modelRequest(ctx context.Context, s settings, method, path string, payload 
 	if s.Provider == "api" && s.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+s.APIKey)
 	}
-	client := &http.Client{Timeout: 150 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
+	res, err := modelClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the selected model service; check endpoint and whether it is running")
 	}
