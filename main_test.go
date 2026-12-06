@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -478,6 +479,19 @@ func TestDiskModelDiscovery(t *testing.T) {
 	models := diskModels(root)
 	if strings.Join(models, ",") != "llama3.1:8b,qwen3:latest" {
 		t.Fatal(models)
+	}
+}
+func TestModelFolderUsesDefaultStoreForInstallFolder(t *testing.T) {
+	store := t.TempDir()
+	t.Setenv("OLLAMA_MODELS", store)
+	install := t.TempDir()
+	name := "ollama"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	os.WriteFile(filepath.Join(install, name), nil, 0600)
+	if got := modelFolder(install); got != store {
+		t.Fatalf("modelFolder(%q) = %q, want %q", install, got, store)
 	}
 }
 func TestOllamaDiscoveryAndCoach(t *testing.T) {
