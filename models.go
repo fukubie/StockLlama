@@ -28,12 +28,14 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	home, _ := os.UserHomeDir()
-	folder := os.Getenv("OLLAMA_MODELS")
-	if folder == "" {
-		folder = filepath.Join(home, ".ollama", "models")
+	return settings{Provider: "builtin", Endpoint: "http://127.0.0.1:11434", Folder: defaultOllamaFolder(), Engine: enginePath(), UseGPU: true}
+}
+func defaultOllamaFolder() string {
+	if folder := os.Getenv("OLLAMA_MODELS"); folder != "" {
+		return folder
 	}
-	return settings{Provider: "builtin", Endpoint: "http://127.0.0.1:11434", Folder: folder, Engine: enginePath(), UseGPU: true}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".ollama", "models")
 }
 func validSettings(s settings) error {
 	if s.Provider != "builtin" && s.Provider != "ollama" && s.Provider != "api" {
@@ -123,7 +125,7 @@ func modelFolder(folder string) string {
 		suffix = ".exe"
 	}
 	if info, err := os.Stat(filepath.Join(folder, "ollama"+suffix)); err == nil && !info.IsDir() {
-		return defaultSettings().Folder
+		return defaultOllamaFolder()
 	}
 	return folder
 }
