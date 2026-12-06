@@ -140,6 +140,22 @@ func TestNoFalseBlunderOnImprovement(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+func TestDelayedMateDrill(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int
+		loss, drills  int
+	}{{"mate in 2 to mate in 9", mateScore(2), mateScore(-9), drillLoss, 1}, {"mate in 2 to mate in 1", mateScore(2), mateScore(-1), 0, 0}, {"mate in 2 to mate in 4", mateScore(2), mateScore(-4), 2, 0}, {"no mate", 20, 30, 50, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
+			e := &fakeEngine{values: []evaluation{{CP: tc.before, Move: "e2e4"}, {CP: tc.after, Move: "g1f3"}}}
+			p, err := buildProfile([]rawGame{{PGN: raw}}, "Target", e, nil)
+			if err != nil || p.Loss != tc.loss || len(p.Puzzles) != tc.drills {
+				t.Fatalf("%+v %v", p, err)
+			}
+		})
+	}
+}
 func TestBadTrainingInput(t *testing.T) {
 	for _, tc := range []struct {
 		name string
