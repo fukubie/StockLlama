@@ -49,6 +49,7 @@ type app struct {
 	game           *chess.Game
 	human          chess.Color
 	job            job
+	jobs           sync.WaitGroup
 	dir            string
 	token          string
 	ollama         *managedOllama
@@ -112,8 +113,21 @@ func newApp(dir string) *app {
 	return a
 }
 
-func (a *app) shutdown() {
+// shutdown cancels background jobs and waits up to timeout for them to return.
+// It reports whether they all finished in time.
+func (a *app) shutdown(timeout time.Duration) bool {
 	a.cancel()
+	done := make(chan struct{})
+	go func() {
+		a.jobs.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }
 
 func isLoopbackHost(host string) bool {
@@ -246,7 +260,9 @@ func (a *app) begin(message string, fn func() error) error {
 		return fmt.Errorf("another task is running")
 	}
 	a.job = job{Busy: true, Message: message}
+	a.jobs.Add(1)
 	go func() {
+		defer a.jobs.Done()
 		err := fn()
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -889,6 +905,9 @@ func main() {
 	fmt.Printf("StockLlama is ready: http://%s\nPress Ctrl+C to stop.\n", listener.Addr())
 	if err := serveUntilDone(ctx, server, listener, shutdownTimeout); err != nil {
 		log.Print(err)
+	}
+	if !a.shutdown(shutdownTimeout) {
+		log.Print("background task did not stop in time")
 	}
 	a.stopOllama()
 	a.closeEngine()

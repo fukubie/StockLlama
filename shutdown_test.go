@@ -106,3 +106,50 @@ func TestServeUntilDoneReturnsServeError(t *testing.T) {
 		t.Fatalf("err = %v, want net.ErrClosed", err)
 	}
 }
+
+func TestShutdownWaitsForCancelledJob(t *testing.T) {
+	a := newApp(t.TempDir())
+	started := make(chan struct{})
+	a.mu.Lock()
+	err := a.begin("test", func() error {
+		close(started)
+		<-a.ctx.Done()
+		time.Sleep(50 * time.Millisecond)
+		return a.ctx.Err()
+	})
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if !a.shutdown(5 * time.Second) {
+		t.Fatal("shutdown timed out waiting for a job that stopped on cancel")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.job.Busy {
+		t.Fatal("shutdown returned before the job finished")
+	}
+}
+
+func TestShutdownGivesUpOnStuckJob(t *testing.T) {
+	a := newApp(t.TempDir())
+	release := make(chan struct{})
+	defer close(release)
+	a.mu.Lock()
+	err := a.begin("test", func() error {
+		<-release
+		return nil
+	})
+	a.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if a.shutdown(50 * time.Millisecond) {
+		t.Fatal("shutdown reported a stuck job as finished")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("shutdown took %v, want about the timeout", elapsed)
+	}
+}
