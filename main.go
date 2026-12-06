@@ -108,6 +108,7 @@ func newApp(dir string) *app {
 			a.settings = s
 		}
 	}
+	pruneSamples(dir)
 	return a
 }
 

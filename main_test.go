@@ -858,3 +858,22 @@ func TestEnginePathChangeRestarts(t *testing.T) {
 		t.Fatal("not closed")
 	}
 }
+
+func TestNewAppPrunesStaleSamples(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, "games", "stale.json")
+	fresh := filepath.Join(dir, "games", "fresh.json")
+	if err := atomicJSON(stale, sample{Fetched: time.Now().Add(-25 * time.Hour).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicJSON(fresh, sample{Fetched: time.Now().Add(-time.Hour).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	newApp(dir)
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale sample was kept: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("fresh sample was removed: %v", err)
+	}
+}
