@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,7 +82,7 @@ type statusError int
 
 func (e statusError) Error() string { return fmt.Sprintf("server returned %d", int(e)) }
 
-// getJSON returns source-neutral errors; callers add wording for the site they called.
+// getJSON retries one 429 and returns source-neutral errors; callers add wording for the site they called.
 func getJSON(ctx context.Context, client *http.Client, url string, target any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
@@ -89,6 +90,19 @@ func getJSON(ctx context.Context, client *http.Client, url string, target any) e
 	}
 	req.Header.Set("User-Agent", "StockLlama/0.2 (open-source local chess preparation)")
 	res, err := client.Do(req)
+	if err == nil && res.StatusCode == http.StatusTooManyRequests {
+		res.Body.Close()
+		wait := time.Second
+		if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s >= 0 {
+			wait = min(time.Duration(s)*time.Second, 5*time.Second)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %w", errRequest, ctx.Err())
+		case <-time.After(wait):
+		}
+		res, err = client.Do(req)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", errRequest, err)
 	}
@@ -101,6 +115,9 @@ func getJSON(ctx context.Context, client *http.Client, url string, target any) e
 func chessComError(err error) error {
 	var status statusError
 	if errors.As(err, &status) {
+		if status == http.StatusTooManyRequests {
+			return errors.New("chess.com is rate limiting requests; try again in a minute")
+		}
 		return fmt.Errorf("chess.com returned %d; check username or try again later", int(status))
 	}
 	if errors.Is(err, errRequest) {

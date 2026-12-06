@@ -315,7 +315,7 @@ func TestFetchSkipsForeignArchives(t *testing.T) {
 	}
 }
 func TestFetchErrors(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(429) }))
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Retry-After", "0"); w.WriteHeader(429) }))
 	defer s.Close()
 	for _, tc := range []struct {
 		user string
@@ -357,6 +357,43 @@ func TestFetchErrorsNameChessCom(t *testing.T) {
 	s.Close()
 	_, e = fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
 	if e == nil || e.Error() != "cannot reach Chess.com; check internet or import a file" {
+		t.Fatal(e)
+	}
+}
+func TestFetchRetriesRateLimitOnce(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, `{"archives":[]}`)
+	}))
+	defer s.Close()
+	if _, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1); e != nil || calls != 2 {
+		t.Fatal(calls, e)
+	}
+}
+func TestFetchRateLimitMessage(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer s.Close()
+	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
+	if e == nil || e.Error() != "chess.com is rate limiting requests; try again in a minute" || calls != 2 {
+		t.Fatal(calls, e)
+	}
+}
+func TestFetchNotFoundNamesUsername(t *testing.T) {
+	s := httptest.NewServer(http.NotFoundHandler())
+	defer s.Close()
+	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
+	if e == nil || e.Error() != "chess.com returned 404; check username or try again later" {
 		t.Fatal(e)
 	}
 }
