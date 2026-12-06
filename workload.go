@@ -19,6 +19,21 @@ type sample struct {
 	File    bool      `json:"file,omitempty"`
 }
 
+// sampleTTL is how long a saved sample is reused before it is stale.
+const sampleTTL = 24 * time.Hour
+
+// pruneSamples removes saved samples in dir/games that are older than
+// sampleTTL. Files it cannot read or parse are left alone.
+func pruneSamples(dir string) {
+	paths, _ := filepath.Glob(filepath.Join(dir, "games", "*.json"))
+	for _, path := range paths {
+		var saved sample
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &saved) == nil && time.Since(time.Unix(saved.Fetched, 0)) >= sampleTTL {
+			_ = os.Remove(path)
+		}
+	}
+}
+
 // recent returns the saved sample for username when it is fresh, otherwise
 // downloads recent games from Chess.com. A sample saved from a file import is
 // reused only when allowFile is set, so imports never stand in for downloads.
@@ -28,7 +43,7 @@ func (a *app) recent(ctx context.Context, username string, allowFile bool) ([]ra
 	}
 	path := filepath.Join(a.dir, "games", strings.ToLower(username)+".json")
 	var saved sample
-	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < 24*time.Hour {
+	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < sampleTTL {
 		return saved.Games, true, nil
 	}
 	games, err := fetchGames(ctx, &http.Client{Timeout: 12 * time.Second}, "https://api.chess.com/pub/player", username, 8)
