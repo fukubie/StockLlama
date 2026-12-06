@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -323,6 +324,13 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 			json.Unmarshal(data, &v)
 			if code != 200 || v["correct"] != tc.correct || (v["solution"] != nil) != tc.solution {
 				t.Fatal(code, string(data))
+			}
+			want := []string{"correct", "fen", "legal", "loss", "message"}
+			if tc.solution {
+				want = append(want, "solution")
+			}
+			if got := slices.Sorted(maps.Keys(v)); !slices.Equal(got, want) {
+				t.Fatalf("keys = %v, want %v", got, want)
 			}
 		})
 	}
