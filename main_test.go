@@ -35,7 +35,7 @@ func TestAppShutdownCancelsContext(t *testing.T) {
 	if err := a.ctx.Err(); err != nil {
 		t.Fatalf("context before shutdown: %v", err)
 	}
-	a.shutdown()
+	a.shutdown(time.Second)
 	if err := a.ctx.Err(); err != context.Canceled {
 		t.Fatalf("context after shutdown: %v, want %v", err, context.Canceled)
 	}
