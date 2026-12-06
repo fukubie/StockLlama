@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/notnil/chess"
@@ -40,6 +41,8 @@ type job struct {
 	Percent int    `json:"percent"`
 }
 type app struct {
+	ctx            context.Context
+	cancel         context.CancelFunc
 	mu             sync.Mutex
 	settings       settings
 	current        *profile
@@ -77,7 +80,16 @@ func newApp(dir string) *app {
 	if _, err := rand.Read(token); err != nil {
 		panic(err)
 	}
-	a := &app{dir: dir, token: hex.EncodeToString(token), settings: defaultSettings(), game: chess.NewGame(), human: chess.White}
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &app{
+		ctx:      ctx,
+		cancel:   cancel,
+		dir:      dir,
+		token:    hex.EncodeToString(token),
+		settings: defaultSettings(),
+		game:     chess.NewGame(),
+		human:    chess.White,
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err == nil {
 		s := defaultSettings()
@@ -88,11 +100,22 @@ func newApp(dir string) *app {
 			log.Printf("warning: settings.json is invalid, using defaults: %v", err)
 		} else {
 			s.APIKey = ""
+			if s.Engine != "" && !filepath.IsAbs(s.Engine) {
+				if absolute, err := filepath.Abs(s.Engine); err == nil {
+					s.Engine = absolute
+				}
+			}
 			a.settings = s
 		}
 	}
+	pruneSamples(dir)
 	return a
 }
+
+func (a *app) shutdown() {
+	a.cancel()
+}
+
 func isLoopbackHost(host string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
@@ -162,6 +185,15 @@ func (a *app) profiles() []string {
 	return names
 }
 
+type previewResponse struct {
+	Available   int  `json:"available"`
+	Cached      bool `json:"cached"`
+	Recommended int  `json:"recommended"`
+}
+type modelsResponse struct {
+	Message string   `json:"message"`
+	Models  []string `json:"models"`
+}
 type stateResponse struct {
 	Board           boardResponse           `json:"board"`
 	EngineInstalled bool                    `json:"engine_installed"`
@@ -233,7 +265,7 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 	a.mu.Lock()
 	s := a.settings
 	a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Minute)
 	defer cancel()
 	var games []rawGame
 	var p *profile
@@ -346,7 +378,7 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"available": len(games), "recommended": recommendedGames(games), "cached": cached})
+		writeJSON(w, previewResponse{Available: len(games), Cached: cached, Recommended: recommendedGames(games)})
 	})
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -393,7 +425,7 @@ func (a *app) handler() http.Handler {
 		s := a.settings
 		a.mu.Unlock()
 		names, message := detectModels(r.Context(), s)
-		writeJSON(w, map[string]any{"models": names, "message": message})
+		writeJSON(w, modelsResponse{Message: message, Models: names})
 	})
 	mux.HandleFunc("GET /api/hardware", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
@@ -484,7 +516,7 @@ func (a *app) handler() http.Handler {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		err := a.begin("Downloading official Stockfish…", func() error {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 			defer cancel()
 			// Stop the play engine so Windows lets the install replace its file.
 			a.closeEngine()
@@ -816,6 +848,28 @@ func checkAddr(address string) error {
 	}
 	return nil
 }
+
+const shutdownTimeout = 5 * time.Second
+
+func serveUntilDone(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		_ = server.Close()
+		return err
+	}
+	return nil
+}
 func main() {
 	a := newApp("data")
 	address := os.Getenv("STOCKLLAMA_ADDR")
@@ -830,12 +884,10 @@ func main() {
 		log.Fatal("Cannot start StockLlama: ", err)
 	}
 	server := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
-	go func() { <-stop; server.Close() }()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	fmt.Printf("StockLlama is ready: http://%s\nPress Ctrl+C to stop.\n", listener.Addr())
-	err = server.Serve(listener)
-	if err != nil && err != http.ErrServerClosed {
+	if err := serveUntilDone(ctx, server, listener, shutdownTimeout); err != nil {
 		log.Print(err)
 	}
 	a.stopOllama()

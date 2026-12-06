@@ -111,8 +111,11 @@ func TestInstallEngineVerifiesDigest(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
-					t.Fatal("engine not installed:", err)
+				if !filepath.IsAbs(path) {
+					t.Fatalf("installed engine path %q is not absolute", path)
+				}
+				if body, err := os.ReadFile(path); err != nil || string(body) != "fake engine" {
+					t.Fatalf("engine at %q contains %q, error %v", path, body, err)
 				}
 				return
 			}
@@ -374,6 +377,9 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 					t.Fatalf("files %v, want %v", files, tc.files)
 				}
 				if err == nil {
+					if !filepath.IsAbs(path) {
+						t.Fatalf("installed engine path %q is not absolute", path)
+					}
 					if body, _ := os.ReadFile(path); string(body) != "engine" {
 						t.Fatalf("engine contains %q", body)
 					}

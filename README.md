@@ -5,10 +5,11 @@ A local chess trainer built with Go and Stockfish
 ## Run
 
 On Windows open `start.cmd`
+On Linux and macOS run `./start.sh`
 For a fresh clone install [Go](https://go.dev/dl/) 1.26 or newer first
 Use Settings to install Stockfish or choose an existing executable
 
-On other systems build and run from the project directory
+To build and run by hand use the project directory
 
 ```sh
 go build -trimpath -ldflags="-s -w" -o bin/stockllama .

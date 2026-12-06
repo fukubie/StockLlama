@@ -247,3 +247,26 @@ func TestLearnedMoveNeedsNoEngineProcess(t *testing.T) {
 		t.Fatal(code, string(data))
 	}
 }
+func TestPreviewResponseKeys(t *testing.T) {
+	a := newApp(t.TempDir())
+	atomicJSON(filepath.Join(a.dir, "games", "target.json"), sample{[]rawGame{{PGN: demo}}, time.Now().Unix(), false})
+	code, data := request(t, a, "POST", "/api/preview", map[string]string{"username": "Target"})
+	if code != 200 {
+		t.Fatal(code, string(data))
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"available", "cached", "recommended"} {
+		if _, ok := got[key]; !ok {
+			t.Fatalf("preview response lost key %q: %s", key, data)
+		}
+	}
+	if len(got) != 3 {
+		t.Fatal("preview response has unexpected keys", string(data))
+	}
+	if want := `{"available":1,"cached":true,"recommended":1}`; strings.TrimSpace(string(data)) != want {
+		t.Fatal(string(data))
+	}
+}

@@ -140,6 +140,22 @@ func TestNoFalseBlunderOnImprovement(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+func TestDelayedMateDrill(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int
+		loss, drills  int
+	}{{"mate in 2 to mate in 9", mateScore(2), mateScore(-9), drillLoss, 1}, {"mate in 2 to mate in 1", mateScore(2), mateScore(-1), 0, 0}, {"mate in 2 to mate in 4", mateScore(2), mateScore(-4), 2, 0}, {"no mate", 20, 30, 50, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
+			e := &fakeEngine{values: []evaluation{{CP: tc.before, Move: "e2e4"}, {CP: tc.after, Move: "g1f3"}}}
+			p, err := buildProfile([]rawGame{{PGN: raw}}, "Target", e, nil)
+			if err != nil || p.Loss != tc.loss || len(p.Puzzles) != tc.drills {
+				t.Fatalf("%+v %v", p, err)
+			}
+		})
+	}
+}
 func TestBadTrainingInput(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -281,6 +297,20 @@ func TestFetchAcrossMonths(t *testing.T) {
 	defer server.Close()
 	g, e := fetchGames(context.Background(), server.Client(), server.URL, "TARGET", 2)
 	if e != nil || len(g) != 2 || g[0].PGN != "recent" || g[1].PGN != "old" || calls != 3 {
+		t.Fatal(g, calls, e)
+	}
+}
+func TestFetchSkipsForeignArchives(t *testing.T) {
+	var server *httptest.Server
+	calls := 0
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		base := server.URL + "/target/games"
+		fmt.Fprintf(w, `{"archives":[%q,%q,%q]}`, server.URL+"/targetx/games/2026/01", base+"/2026/1", base+"/2026/01/x")
+	}))
+	defer server.Close()
+	g, e := fetchGames(context.Background(), server.Client(), server.URL, "target", 2)
+	if e != nil || len(g) != 0 || calls != 1 {
 		t.Fatal(g, calls, e)
 	}
 }

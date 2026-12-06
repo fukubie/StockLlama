@@ -12,7 +12,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +31,17 @@ func request(t *testing.T, a *app, method, path string, body any) (int, []byte) 
 	a.handler().ServeHTTP(w, r)
 	return w.Code, w.Body.Bytes()
 }
+func TestAppShutdownCancelsContext(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := a.ctx.Err(); err != nil {
+		t.Fatalf("context before shutdown: %v", err)
+	}
+	a.shutdown()
+	if err := a.ctx.Err(); err != context.Canceled {
+		t.Fatalf("context after shutdown: %v, want %v", err, context.Canceled)
+	}
+}
+
 func TestSecurity(t *testing.T) {
 	a := newApp(t.TempDir())
 	for _, tc := range []struct {
@@ -128,6 +141,33 @@ func TestCorruptSettingsLogWarning(t *testing.T) {
 		})
 	}
 }
+func TestNewAppLoadsSavedEnginePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	relative := filepath.Join("engines", "stockfish-x")
+	absolute := filepath.Join(dir, relative)
+	for _, tc := range []struct {
+		name string
+		path string
+		want string
+	}{
+		{"relative", relative, absolute},
+		{"absolute", absolute, absolute},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := defaultSettings()
+			settings.Engine = tc.path
+			if err := atomicJSON(filepath.Join(dir, "settings.json"), settings); err != nil {
+				t.Fatal(err)
+			}
+			if got := newApp(dir).settings.Engine; got != tc.want {
+				t.Fatalf("engine = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSecretsNeverPersistOrReturn(t *testing.T) {
 	dir := t.TempDir()
 	a := newApp(dir)
@@ -219,6 +259,56 @@ func TestNoProfileEndpoints(t *testing.T) {
 			}
 		})
 	}
+}
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+func expectKeys(t *testing.T, name string, got map[string]any, want ...string) {
+	t.Helper()
+	if keys := sortedKeys(got); !slices.Equal(keys, want) {
+		t.Fatalf("%s keys = %v, want %v", name, keys, want)
+	}
+}
+func TestStateJSONKeys(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := a.saveProfile(fixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	state := func() map[string]any {
+		t.Helper()
+		status, data := request(t, a, "GET", "/api/state", nil)
+		var got map[string]any
+		if status != 200 || json.Unmarshal(data, &got) != nil {
+			t.Fatal(status, string(data))
+		}
+		return got
+	}
+	top := []string{"board", "engine_installed", "has_key", "job", "profile", "profiles", "settings"}
+	got := state()
+	expectKeys(t, "no profile state", got, top...)
+	if profile, ok := got["profile"]; !ok || profile != nil {
+		t.Fatalf("profile = %v, want null", profile)
+	}
+	if status, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"}); status != 200 {
+		t.Fatal(status, string(data))
+	}
+	got = state()
+	expectKeys(t, "state", got, top...)
+	board, ok := got["board"].(map[string]any)
+	if !ok {
+		t.Fatalf("board = %T, want object", got["board"])
+	}
+	expectKeys(t, "board", board, "fen", "human", "legal", "message", "outcome", "turn")
+	profile, ok := got["profile"].(map[string]any)
+	if !ok {
+		t.Fatalf("profile = %T, want object", got["profile"])
+	}
+	expectKeys(t, "profile", profile, "analysed_moves", "games", "notes", "openings", "puzzle_count", "record", "username")
 }
 func TestDrillWrongCorrectReveal(t *testing.T) {
 	a := newApp(t.TempDir())
@@ -399,6 +489,19 @@ func TestDiskModelDiscovery(t *testing.T) {
 		t.Fatal(models)
 	}
 }
+func TestModelFolderUsesDefaultStoreForInstallFolder(t *testing.T) {
+	store := t.TempDir()
+	t.Setenv("OLLAMA_MODELS", store)
+	install := t.TempDir()
+	name := "ollama"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	os.WriteFile(filepath.Join(install, name), nil, 0600)
+	if got := modelFolder(install); got != store {
+		t.Fatalf("modelFolder(%q) = %q, want %q", install, got, store)
+	}
+}
 func TestOllamaDiscoveryAndCoach(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/tags" {
@@ -539,6 +642,21 @@ func TestModelAndCoachEndpoints(t *testing.T) {
 	a.settings = settings{Provider: "ollama", Endpoint: server.URL}
 	code, data := request(t, a, "POST", "/api/models", map[string]any{})
 	if code != 200 || !strings.Contains(string(data), "test:small") {
+		t.Fatal(string(data))
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"message", "models"} {
+		if _, ok := got[key]; !ok {
+			t.Fatalf("models response lost key %q: %s", key, data)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatal("models response has unexpected keys", string(data))
+	}
+	if want := `{"message":"Connected. Models discovered from the running service.","models":["test:small"]}`; strings.TrimSpace(string(data)) != want {
 		t.Fatal(string(data))
 	}
 	a.current = fixture(t)
@@ -746,5 +864,24 @@ func TestEnginePathChangeRestarts(t *testing.T) {
 	a.closeEngine()
 	if engines[1].closed != 1 {
 		t.Fatal("not closed")
+	}
+}
+
+func TestNewAppPrunesStaleSamples(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, "games", "stale.json")
+	fresh := filepath.Join(dir, "games", "fresh.json")
+	if err := atomicJSON(stale, sample{Fetched: time.Now().Add(-25 * time.Hour).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicJSON(fresh, sample{Fetched: time.Now().Add(-time.Hour).Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	newApp(dir)
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale sample was kept: %v", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatalf("fresh sample was removed: %v", err)
 	}
 }

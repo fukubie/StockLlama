@@ -202,5 +202,5 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if _, err = os.Stat(destination); err != nil {
 		return "", fmt.Errorf("engine executable not found in download")
 	}
-	return destination, nil
+	return filepath.Abs(destination)
 }

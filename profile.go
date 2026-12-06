@@ -18,6 +18,9 @@ import (
 	"github.com/notnil/chess"
 )
 
+// drillLoss is the centipawn loss at or above which a move is saved as a drill.
+const drillLoss = 120
+
 type puzzle struct {
 	FEN    string `json:"fen"`
 	Best   string `json:"best_move"`
@@ -51,6 +54,9 @@ func (h *recentHeap) Push(v any)        { *h = append(*h, v.(rawGame)) }
 func (h *recentHeap) Pop() any          { old := *h; v := old[len(old)-1]; *h = old[:len(old)-1]; return v }
 
 var usernameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,25}$`)
+
+// archiveMonth matches the part of a monthly archive URL after the player's games path.
+var archiveMonth = regexp.MustCompile(`^/\d{4}/\d{2}$`)
 
 func key(pos *chess.Position) string { return strings.Join(strings.Fields(pos.String())[:4], " ") }
 func legalMove(pos *chess.Position, text string) (*chess.Move, error) {
@@ -114,10 +120,9 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 		return nil, chessComError(err)
 	}
 	result := []rawGame{}
-	pattern := regexp.MustCompile("^" + regexp.QuoteMeta(base) + `/\d{4}/\d{2}$`)
 	for i := len(archives.Archives) - 1; i >= max(0, len(archives.Archives)-3); i-- {
 		url := archives.Archives[i]
-		if !pattern.MatchString(url) {
+		if !strings.HasPrefix(url, base) || !archiveMonth.MatchString(url[len(base):]) {
 			continue
 		}
 		var month struct {
@@ -412,9 +417,12 @@ func buildProfile(games []rawGame, username string, e analyser, progress func(in
 				}
 			}
 			loss := max(0, a.CP+b.CP) // Each UCI score is relative to the side to move; turns changed.
+			if was, now := mateDistance(a.CP), -mateDistance(b.CP); was > 0 && now-was >= 3 {
+				loss = max(loss, drillLoss) // A forced mate got much longer.
+			}
 			p.Analysed++
 			p.Loss += loss
-			if loss >= 120 && b.Move != "" && len(p.Puzzles) < 64 {
+			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < 64 {
 				p.Puzzles = append(p.Puzzles, puzzle{after.String(), b.Move, loss, move.String()})
 			}
 			done++

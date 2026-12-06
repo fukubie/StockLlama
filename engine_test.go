@@ -103,3 +103,109 @@ func TestAnalyseScoresMateByDistance(t *testing.T) {
 		t.Errorf("cp 950 = %d, want 950", cp)
 	}
 }
+
+func TestMateHelpers(t *testing.T) {
+	for n := -20; n <= 20; n++ {
+		cp := mateScore(n)
+		if !isMateScore(cp) {
+			t.Errorf("isMateScore(mateScore(%d)) = false, want true", n)
+		}
+		if got := mateDistance(cp); got != n {
+			t.Errorf("mateDistance(mateScore(%d)) = %d, want %d", n, got, n)
+		}
+	}
+	tests := []struct {
+		name         string
+		cp           int
+		isMate       bool
+		wantDistance int
+	}{
+		{"normal positive", 950, false, 0},
+		{"normal negative", -950, false, 0},
+		{"zero", 0, false, 0},
+		{"just below threshold", 8999, false, 0},
+		{"just above negative threshold", -8999, false, 0},
+		{"threshold", 9000, true, 1000},
+		{"negative threshold", -9000, true, -1000},
+		{"mate in 1", 9999, true, 1},
+		{"mated in 1", -9999, true, -1},
+		{"already mated", -10000, true, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isMateScore(tt.cp); got != tt.isMate {
+				t.Errorf("isMateScore(%d) = %v, want %v", tt.cp, got, tt.isMate)
+			}
+			if got := mateDistance(tt.cp); got != tt.wantDistance {
+				t.Errorf("mateDistance(%d) = %d, want %d", tt.cp, got, tt.wantDistance)
+			}
+		})
+	}
+}
+
+func TestEnginePathReturnsAbsolutePathForBundledEngine(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("STOCKFISH_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("engines", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("engines", "stockfish-x"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := enginePath()
+	if !filepath.IsAbs(got) {
+		t.Fatalf("enginePath() = %q, want an absolute path", got)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(dir, "engines", "stockfish-x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved, err := filepath.EvalSymlinks(got); err != nil || resolved != want {
+		t.Fatalf("enginePath() = %q (resolved %q, err %v), want %q", got, resolved, err, want)
+	}
+}
+
+func TestEnginePathEmptyWhenNothingFound(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("STOCKFISH_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	if got := enginePath(); got != "" {
+		t.Fatalf("enginePath() = %q, want empty string", got)
+	}
+}
+
+func TestEnginePathReturnsAbsolutePathForRelativeEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	name := "sf"
+	if err := os.WriteFile(name, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STOCKFISH_PATH", "./"+name)
+	got := enginePath()
+	if !filepath.IsAbs(got) {
+		t.Fatalf("enginePath() = %q, want an absolute path", got)
+	}
+	want, err := filepath.Abs(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("enginePath() = %q, want %q", got, want)
+	}
+}
+
+func TestEnginePathReturnsAbsoluteEnvUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	abs := filepath.Join(dir, "stockfish")
+	if err := os.WriteFile(abs, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("STOCKFISH_PATH", abs)
+	got := enginePath()
+	if got != abs {
+		t.Fatalf("enginePath() = %q, want %q", got, abs)
+	}
+}
