@@ -417,6 +417,9 @@ func buildProfile(games []rawGame, username string, e analyser, progress func(in
 				}
 			}
 			loss := max(0, a.CP+b.CP) // Each UCI score is relative to the side to move; turns changed.
+			if was, now := mateDistance(a.CP), -mateDistance(b.CP); was > 0 && now-was >= 3 {
+				loss = max(loss, drillLoss) // A forced mate got much longer.
+			}
 			p.Analysed++
 			p.Loss += loss
 			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < 64 {
