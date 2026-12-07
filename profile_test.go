@@ -280,6 +280,32 @@ func TestProfileValidation(t *testing.T) {
 		})
 	}
 }
+func TestProfileSizeLimits(t *testing.T) {
+	start := chess.StartingPosition().String()
+	drills := func(n int) []puzzle {
+		out := make([]puzzle, n)
+		for i := range out {
+			out[i] = puzzle{FEN: start, Best: "e2e4"}
+		}
+		return out
+	}
+	p := fixture(t)
+	p.Puzzles = drills(maxPuzzles)
+	if err := validateProfile(p); err != nil {
+		t.Fatalf("rejected a profile at the drill limit: %v", err)
+	}
+	p.Puzzles = drills(maxPuzzles + 1)
+	if err := validateProfile(p); err == nil || !strings.Contains(err.Error(), "drills") {
+		t.Fatalf("accepted too many drills: %v", err)
+	}
+	p = fixture(t)
+	for i := len(p.Moves); i <= maxPositions; i++ {
+		p.Moves[fmt.Sprintf("position %d", i)] = map[string]int{}
+	}
+	if err := validateProfile(p); err == nil || !strings.Contains(err.Error(), "positions") {
+		t.Fatalf("accepted too many positions: %v", err)
+	}
+}
 func TestFetchAcrossMonths(t *testing.T) {
 	var server *httptest.Server
 	calls := 0
