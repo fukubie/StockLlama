@@ -22,6 +22,13 @@ import (
 // drillLoss is the centipawn loss at or above which a move is saved as a drill.
 const drillLoss = 120
 
+// Limits for a saved or imported profile. maxPuzzles matches what buildProfile
+// keeps; maxPositions is far above what 200 games can produce.
+const (
+	maxPuzzles   = 64
+	maxPositions = 50000
+)
+
 type puzzle struct {
 	FEN    string `json:"fen"`
 	Best   string `json:"best_move"`
@@ -284,6 +291,12 @@ func validateProfile(p *profile) error {
 	if p.Version != 1 || !usernameRE.MatchString(p.Username) || p.Games < 1 || p.Moves == nil || p.Openings == nil || p.Record == nil || p.Analysed < 0 || p.Loss < 0 {
 		return fmt.Errorf("invalid or unsupported player profile")
 	}
+	if len(p.Puzzles) > maxPuzzles {
+		return fmt.Errorf("profile has more than %d drills", maxPuzzles)
+	}
+	if len(p.Moves) > maxPositions {
+		return fmt.Errorf("profile has more than %d positions", maxPositions)
+	}
 	for fen, counts := range p.Moves {
 		g, e := gameAt(fen + " 0 1")
 		if e != nil {
@@ -439,7 +452,7 @@ func buildProfile(games []rawGame, username string, e analyser, progress func(in
 			}
 			p.Analysed++
 			p.Loss += loss
-			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < 64 {
+			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < maxPuzzles {
 				p.Puzzles = append(p.Puzzles, puzzle{after.String(), b.Move, loss, move.String()})
 			}
 			done++
