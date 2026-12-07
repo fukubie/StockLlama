@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +45,7 @@ func (a *app) recent(ctx context.Context, username string, allowFile bool) ([]ra
 	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < sampleTTL {
 		return saved.Games, true, nil
 	}
-	games, err := fetchGames(ctx, &http.Client{Timeout: 12 * time.Second}, "https://api.chess.com/pub/player", username, 8)
+	games, err := fetchGames(ctx, apiClient, "https://api.chess.com/pub/player", username, 8)
 	if err != nil {
 		return nil, false, err
 	}
