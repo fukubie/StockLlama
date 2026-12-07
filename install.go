@@ -119,11 +119,15 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if runtime.GOOS == "windows" {
 		destination += ".exe"
 	}
+	isEngine := func(name string) bool {
+		base := filepath.Base(name)
+		return strings.HasPrefix(base, "stockfish") && (strings.HasSuffix(base, ".exe") || !strings.Contains(base, "."))
+	}
 	// Only extract the engine and its license; do not trust paths from archives.
 	write := func(name string, r io.Reader) error {
 		base := filepath.Base(name)
 		target := ""
-		if strings.HasPrefix(base, "stockfish") && (strings.HasSuffix(base, ".exe") || !strings.Contains(base, ".")) {
+		if isEngine(name) {
 			target = destination
 		}
 		if strings.EqualFold(base, "Copying.txt") {
@@ -152,52 +156,72 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 		}
 		return e
 	}
-	if strings.HasSuffix(name, ".zip") {
-		z, e := zip.OpenReader(file.Name())
-		if e != nil {
-			return "", e
-		}
-		defer z.Close()
-		for _, entry := range z.File {
-			if entry.FileInfo().IsDir() {
-				continue
-			}
-			r, e := entry.Open()
+	// walk calls visit for each regular file in the archive.
+	walk := func(visit func(name string, r io.Reader) error) error {
+		if strings.HasSuffix(name, ".zip") {
+			z, e := zip.OpenReader(file.Name())
 			if e != nil {
-				return "", e
+				return e
 			}
-			e = write(entry.Name, r)
-			r.Close()
-			if e != nil {
-				return "", e
+			defer z.Close()
+			for _, entry := range z.File {
+				if entry.FileInfo().IsDir() {
+					continue
+				}
+				r, e := entry.Open()
+				if e != nil {
+					return e
+				}
+				e = visit(entry.Name, r)
+				r.Close()
+				if e != nil {
+					return e
+				}
 			}
+			return nil
 		}
-	} else {
 		f, e := os.Open(file.Name())
 		if e != nil {
-			return "", e
+			return e
 		}
 		defer f.Close()
 		gz, e := gzip.NewReader(f)
 		if e != nil {
-			return "", e
+			return e
 		}
 		defer gz.Close()
 		tr := tar.NewReader(gz)
 		for {
 			h, e := tr.Next()
 			if e == io.EOF {
-				break
+				return nil
 			}
 			if e != nil {
-				return "", e
+				return e
 			}
 			if h.Typeflag == tar.TypeReg {
-				if e = write(h.Name, tr); e != nil {
-					return "", e
+				if e = visit(h.Name, tr); e != nil {
+					return e
 				}
 			}
 		}
+	}
+	// Count engine entries before writing anything, so an archive with
+	// several leaves the installed engine untouched.
+	engines := 0
+	if err := walk(func(name string, _ io.Reader) error {
+		if isEngine(name) {
+			engines++
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if engines > 1 {
+		return "", fmt.Errorf("engine download contains more than one Stockfish executable")
+	}
+	if err := walk(write); err != nil {
+		return "", err
 	}
 	if _, err = os.Stat(destination); err != nil {
 		return "", fmt.Errorf("engine executable not found in download")
