@@ -101,7 +101,7 @@ func TestInstallEngineVerifiesDigest(t *testing.T) {
 			release, _ := json.Marshal(map[string]any{"assets": []map[string]string{{"name": name, "browser_download_url": download, "digest": tc.digest}}})
 			original := apiClient
 			apiClient = &http.Client{Transport: fakeGitHub{
-				"https://api.github.com/repos/official-stockfish/Stockfish/releases/latest": release,
+				"https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag: release,
 				download: archive.Bytes(),
 			}}
 			t.Cleanup(func() { apiClient = original })
@@ -180,7 +180,7 @@ func TestInstallEngineSlowDownload(t *testing.T) {
 	name := strings.TrimSuffix(sf19Assets[i], ".tar.gz") + ".zip"
 	download := "https://github.com/official-stockfish/Stockfish/releases/download/sf_test/" + name
 	release, _ := json.Marshal(map[string]any{"assets": []map[string]string{{"name": name, "browser_download_url": download, "digest": "sha256:" + hex.EncodeToString(sum[:])}}})
-	bodies := map[string][]byte{"https://api.github.com/repos/official-stockfish/Stockfish/releases/latest": release, download: archive.Bytes()}
+	bodies := map[string][]byte{"https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag: release, download: archive.Bytes()}
 
 	for _, tc := range []struct {
 		name   string
@@ -299,7 +299,7 @@ func installArchive(t *testing.T, ext string, archive []byte, notify ...func(int
 	t.Helper()
 	sum := sha256.Sum256(archive)
 	release, download := fakeRelease(t, ext, "sha256:"+hex.EncodeToString(sum[:]))
-	useTransport(t, fakeGitHub{"https://api.github.com/repos/official-stockfish/Stockfish/releases/latest": release, download: archive})
+	useTransport(t, fakeGitHub{"https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag: release, download: archive})
 	return installEngine(context.Background(), notify...)
 }
 
@@ -436,7 +436,7 @@ func TestInstallEngineDownloadErrors(t *testing.T) {
 				if r.URL.String() == download {
 					return tc.download(r)
 				}
-				return fakeGitHub{"https://api.github.com/repos/official-stockfish/Stockfish/releases/latest": release}.RoundTrip(r)
+				return fakeGitHub{"https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag: release}.RoundTrip(r)
 			}))
 			_, err := installEngine(context.Background())
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
