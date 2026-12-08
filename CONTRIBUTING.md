@@ -34,6 +34,14 @@ Do not load models or poll hardware when they are not needed
 Measure performance before making speed claims
 Keep coaching short and supported by saved positions
 
+## Stockfish release
+
+The installer downloads the release named by `stockfishTag` in `install.go`
+Dependabot cannot bump it, so update it by hand when a new release ships
+Find the latest non-prerelease tag with `gh release list -R official-stockfish/Stockfish`
+Check that the release still has `universal` builds for each platform and `stockfish-macos-universal`
+Change the constant, run the checks, and test an install from the app
+
 ## Privacy
 
 Never commit keys or personal directory paths

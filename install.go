@@ -31,6 +31,10 @@ func (p *progressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
+// stockfishTag is the official Stockfish release the installer downloads.
+// Dependabot cannot bump it; see CONTRIBUTING.md.
+const stockfishTag = "sf_19"
+
 // stockfishAsset returns the index of the release asset to download for goos
 // and goarch, or -1 if none fits. macOS ships one universal build for both
 // architectures; other systems ship one universal build per architecture,
@@ -60,7 +64,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 			Digest string `json:"digest"`
 		} `json:"assets"`
 	}
-	if err := getJSON(ctx, apiClient, "https://api.github.com/repos/official-stockfish/Stockfish/releases/latest", &release); err != nil {
+	if err := getJSON(ctx, apiClient, "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/"+stockfishTag, &release); err != nil {
 		return "", fmt.Errorf("cannot fetch official Stockfish release from GitHub: %w", err)
 	}
 	names := make([]string, len(release.Assets))
