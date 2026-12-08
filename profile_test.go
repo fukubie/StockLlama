@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/notnil/chess"
 )
@@ -399,6 +400,28 @@ func TestFetchRetriesRateLimitOnce(t *testing.T) {
 	}))
 	defer s.Close()
 	if _, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1); e != nil || calls != 2 {
+		t.Fatal(calls, e)
+	}
+}
+func TestFetchRequestsHaveDeadline(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, `{"archives":[]}`)
+	}))
+	defer s.Close()
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if d, ok := r.Context().Deadline(); !ok || time.Until(d) > 12*time.Second {
+			t.Errorf("request deadline %v, %v; want at most 12s", d, ok)
+		}
+		return s.Client().Transport.RoundTrip(r)
+	})}
+	if _, e := fetchGames(context.Background(), client, s.URL, "target", 1); e != nil || calls != 2 {
 		t.Fatal(calls, e)
 	}
 }

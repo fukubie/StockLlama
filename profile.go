@@ -137,10 +137,16 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 		return nil, fmt.Errorf("valid username and 1–200 games required")
 	}
 	base = strings.TrimRight(base, "/") + "/" + strings.ToLower(username) + "/games"
+	// Each Chess.com URL gets 12 seconds, including one 429 retry and its wait.
+	get := func(url string, target any) error {
+		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		return getJSON(ctx, client, url, target)
+	}
 	var archives struct {
 		Archives []string `json:"archives"`
 	}
-	if err := getJSON(ctx, client, base+"/archives", &archives); err != nil {
+	if err := get(base+"/archives", &archives); err != nil {
 		return nil, chessComError(err)
 	}
 	result := []rawGame{}
@@ -152,7 +158,7 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 		var month struct {
 			Games []rawGame `json:"games"`
 		}
-		if err := getJSON(ctx, client, url, &month); err != nil {
+		if err := get(url, &month); err != nil {
 			return nil, chessComError(err)
 		}
 		recent := &recentHeap{}
