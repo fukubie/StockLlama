@@ -341,6 +341,7 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 	release := []string{"stockfish/", "", "stockfish/stockfish-test", "engine", "stockfish/Copying.txt", "license", "stockfish/README.md", "readme"}
 	traversal := []string{"../../evil", "evil", "../../stockfish", "engine"}
 	missing := []string{"stockfish/", "", "stockfish/README.md", "readme"}
+	twoEngines := []string{"stockfish/Copying.txt", "license", "stockfish/stockfish-a", "engine", "stockfish/stockfish-b.exe", "other"}
 	for _, format := range []struct {
 		ext   string
 		build func(...string) []byte
@@ -354,6 +355,7 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 			{"release layout", format.build(release...), []string{license, engine}, ""},
 			{"path traversal", format.build(traversal...), []string{engine}, ""},
 			{"missing executable", format.build(missing...), nil, "executable not found"},
+			{"two executables", format.build(twoEngines...), nil, "more than one Stockfish executable"},
 			{"not an archive", []byte("not an archive"), nil, "valid"},
 		} {
 			t.Run(format.ext+"/"+tc.name, func(t *testing.T) {
