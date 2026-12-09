@@ -415,6 +415,35 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// recordAgents records the User-Agent of each request before serving it from fakeGitHub.
+type recordAgents struct {
+	fakeGitHub
+	agents map[string]string
+}
+
+func (r recordAgents) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.agents[req.URL.String()] = req.Header.Get("User-Agent")
+	return r.fakeGitHub.RoundTrip(req)
+}
+
+func TestInstallEngineSendsUserAgent(t *testing.T) {
+	inTempDir(t)
+	archive := zipArchive("stockfish/stockfish-test", "engine")
+	sum := sha256.Sum256(archive)
+	release, download := fakeRelease(t, ".zip", "sha256:"+hex.EncodeToString(sum[:]))
+	releaseURL := "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag
+	rt := recordAgents{fakeGitHub{releaseURL: release, download: archive}, map[string]string{}}
+	useTransport(t, rt)
+	if _, err := installEngine(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, url := range []string{releaseURL, download} {
+		if got := rt.agents[url]; got != userAgent || !strings.Contains(got, "StockLlama/"+version+" ") {
+			t.Errorf("User-Agent for %s = %q, want %q", url, got, userAgent)
+		}
+	}
+}
+
 func TestInstallEngineDownloadErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

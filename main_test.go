@@ -31,6 +31,13 @@ func request(t *testing.T, a *app, method, path string, body any) (int, []byte) 
 	a.handler().ServeHTTP(w, r)
 	return w.Code, w.Body.Bytes()
 }
+func TestHealthReportsVersion(t *testing.T) {
+	code, body := request(t, newApp(t.TempDir()), "GET", "/health", nil)
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); code != 200 || err != nil || got["ready"] != true || got["version"] != version {
+		t.Fatalf("/health = %d %s, want ready and version %q", code, body, version)
+	}
+}
 func TestAppShutdownCancelsContext(t *testing.T) {
 	a := newApp(t.TempDir())
 	if err := a.ctx.Err(); err != nil {
