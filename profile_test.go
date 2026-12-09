@@ -24,7 +24,7 @@ const demo = `[Event "Synthetic"]
 
 func fixture(t *testing.T) *profile {
 	t.Helper()
-	p, e := buildProfile([]rawGame{{PGN: demo}}, "Target", nil, nil)
+	p, e := buildProfile(context.Background(), []rawGame{{PGN: demo}}, "Target", nil, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -67,7 +67,7 @@ func TestColorsAndResults(t *testing.T) {
 	for _, tc := range []struct{ name, user, result, want string }{{"white win", "target", "1-0", "white_win"}, {"white loss", "Target", "0-1", "white_loss"}, {"white draw", "Target", "1/2-1/2", "white_draw"}, {"black win", "OTHER", "0-1", "black_win"}, {"black loss", "Other", "1-0", "black_loss"}, {"black draw", "Other", "1/2-1/2", "black_draw"}, {"unknown", "Other", "*", "black_unknown"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := strings.ReplaceAll(demo, "1-0", tc.result)
-			p, e := buildProfile([]rawGame{{PGN: raw}}, tc.user, nil, nil)
+			p, e := buildProfile(context.Background(), []rawGame{{PGN: raw}}, tc.user, nil, nil)
 			if e != nil || p.Record[tc.want] != 1 {
 				t.Fatalf("%+v %v", p, e)
 			}
@@ -122,7 +122,7 @@ func TestScorePerspective(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
 			e := &fakeEngine{values: []evaluation{{CP: 20, Move: "e2e4"}, {CP: 200, Move: "g1f3"}}}
-			p, err := buildProfile([]rawGame{{PGN: raw}}, target, e, nil)
+			p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, target, e, nil)
 			if err != nil || len(p.Puzzles) != 1 || p.Puzzles[0].Loss != 220 {
 				t.Fatalf("%+v %v", p, err)
 			}
@@ -136,9 +136,18 @@ func TestScorePerspective(t *testing.T) {
 func TestNoFalseBlunderOnImprovement(t *testing.T) {
 	raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
 	e := &fakeEngine{values: []evaluation{{CP: 20}, {CP: -50}}}
-	p, err := buildProfile([]rawGame{{PGN: raw}}, "Target", e, nil)
+	p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", e, nil)
 	if err != nil || p.Loss != 0 || len(p.Puzzles) != 0 {
 		t.Fatal(p, err)
+	}
+}
+func TestBuildProfileStopsWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e := &fakeEngine{}
+	p, err := buildProfile(ctx, []rawGame{{PGN: demo}}, "Target", e, nil)
+	if err != context.Canceled || p != nil || e.calls != 0 {
+		t.Fatal(p, err, e.calls)
 	}
 }
 func TestDelayedMateDrill(t *testing.T) {
@@ -150,7 +159,7 @@ func TestDelayedMateDrill(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
 			e := &fakeEngine{values: []evaluation{{CP: tc.before, Move: "e2e4"}, {CP: tc.after, Move: "g1f3"}}}
-			p, err := buildProfile([]rawGame{{PGN: raw}}, "Target", e, nil)
+			p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", e, nil)
 			if err != nil || p.Loss != tc.loss || len(p.Puzzles) != tc.drills {
 				t.Fatalf("%+v %v", p, err)
 			}
@@ -164,7 +173,7 @@ func TestBadTrainingInput(t *testing.T) {
 		user string
 	}{{"bad username", rawGame{PGN: demo}, "../bad"}, {"wrong player", rawGame{PGN: demo}, "Nobody"}, {"variant", rawGame{PGN: demo, Rules: "chess960"}, "Target"}, {"invalid PGN", rawGame{PGN: strings.Replace(demo, "e4", "e9", 1)}, "Target"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := buildProfile([]rawGame{tc.raw}, tc.user, nil, nil); err == nil {
+			if _, err := buildProfile(context.Background(), []rawGame{tc.raw}, tc.user, nil, nil); err == nil {
 				t.Fatal("expected error")
 			}
 		})
@@ -365,7 +374,7 @@ func TestRealStockfish(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	p, err := buildProfile([]rawGame{{PGN: demo}}, "Other", e, nil)
+	p, err := buildProfile(context.Background(), []rawGame{{PGN: demo}}, "Other", e, nil)
 	if err != nil || p.Analysed != 3 || len(p.Puzzles) == 0 {
 		t.Fatal(p, err)
 	}
