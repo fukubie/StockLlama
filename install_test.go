@@ -347,19 +347,29 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 		build func(...string) []byte
 	}{{".zip", zipArchive}, {".tar.gz", tarGzArchive}} {
 		for _, tc := range []struct {
-			name    string
-			archive []byte
-			files   []string // every file left under the test root
-			err     string
+			name      string
+			archive   []byte
+			files     []string // every file left under the test root
+			err       string
+			installed bool // an engine and license are installed before the test
 		}{
-			{"release layout", format.build(release...), []string{license, engine}, ""},
-			{"path traversal", format.build(traversal...), []string{engine}, ""},
-			{"missing executable", format.build(missing...), nil, "executable not found"},
-			{"two executables", format.build(twoEngines...), nil, "more than one Stockfish executable"},
-			{"not an archive", []byte("not an archive"), nil, "valid"},
+			{"release layout", format.build(release...), []string{license, engine}, "", false},
+			{"path traversal", format.build(traversal...), []string{engine}, "", false},
+			{"missing executable", format.build(missing...), nil, "executable not found", false},
+			{"missing executable over installed engine", format.build(missing...), []string{license, engine}, "executable not found", true},
+			{"two executables", format.build(twoEngines...), nil, "more than one Stockfish executable", false},
+			{"not an archive", []byte("not an archive"), nil, "valid", false},
 		} {
 			t.Run(format.ext+"/"+tc.name, func(t *testing.T) {
 				root := inTempDir(t)
+				if tc.installed {
+					os.MkdirAll(filepath.Join(root, "a", "b", "engines"), 0700)
+					for _, f := range []string{engine, license} {
+						if err := os.WriteFile(filepath.Join(root, f), []byte("old"), 0700); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
 				path, err := installArchive(t, format.ext, tc.archive)
 				if tc.err == "" && err != nil {
 					t.Fatal(err)
@@ -377,6 +387,13 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 				})
 				if strings.Join(files, " ") != strings.Join(tc.files, " ") {
 					t.Fatalf("files %v, want %v", files, tc.files)
+				}
+				if tc.installed {
+					for _, f := range []string{engine, license} {
+						if body, _ := os.ReadFile(filepath.Join(root, f)); string(body) != "old" {
+							t.Fatalf("%s contains %q, want the old file", f, body)
+						}
+					}
 				}
 				if err == nil {
 					if !filepath.IsAbs(path) {
