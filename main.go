@@ -26,6 +26,12 @@ import (
 	"github.com/notnil/chess"
 )
 
+// version names this build. Builds can set it with -ldflags "-X main.version=..."; otherwise it is "dev".
+var version = "dev"
+
+// userAgent identifies StockLlama and its build to the sites it calls.
+var userAgent = "StockLlama/" + version + " (open-source local chess preparation)"
+
 //go:embed ui/index.html
 var page string
 
@@ -358,7 +364,9 @@ func (a *app) handler() http.Handler {
 		s.APIKey = ""
 		writeJSON(w, s)
 	})
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, map[string]bool{"ready": true}) })
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"ready": true, "version": version})
+	})
 	mux.HandleFunc("POST /api/preview", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`

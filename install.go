@@ -83,6 +83,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 		return "", fmt.Errorf("unexpected Stockfish download URL")
 	}
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("User-Agent", userAgent)
 	// The archive is large, so the download has no overall client timeout;
 	// the caller's context bounds it instead.
 	download := &http.Client{Transport: apiClient.Transport, CheckRedirect: apiClient.CheckRedirect}

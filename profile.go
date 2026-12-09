@@ -95,7 +95,7 @@ func getJSON(ctx context.Context, client *http.Client, url string, target any) e
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "StockLlama/0.2 (open-source local chess preparation)")
+	req.Header.Set("User-Agent", userAgent)
 	res, err := client.Do(req)
 	if err == nil && res.StatusCode == http.StatusTooManyRequests {
 		res.Body.Close()
