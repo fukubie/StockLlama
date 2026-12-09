@@ -35,6 +35,13 @@ func (p *progressReader) Read(b []byte) (int, error) {
 // Dependabot cannot bump it; see CONTRIBUTING.md.
 const stockfishTag = "sf_19"
 
+// installedRelease returns the Stockfish release tag recorded by the last
+// successful install, or "" if none is recorded.
+func installedRelease() string {
+	b, _ := os.ReadFile(filepath.Join("engines", "Stockfish-RELEASE.txt"))
+	return strings.TrimSpace(string(b))
+}
+
 // stockfishAsset returns the index of the release asset to download for goos
 // and goarch, or -1 if none fits. macOS ships one universal build for both
 // architectures; other systems ship one universal build per architecture,
@@ -233,6 +240,23 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	}
 	if _, err = os.Stat(destination); err != nil {
 		return "", fmt.Errorf("engine executable not found in download")
+	}
+	// Record the release through a temp file renamed into place, like write.
+	// The .txt extension keeps enginePath from treating it as an engine.
+	f, err := os.CreateTemp("engines", "release-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(stockfishTag)
+	if c := f.Close(); err == nil {
+		err = c
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), filepath.Join("engines", "Stockfish-RELEASE.txt"))
+	}
+	if err != nil {
+		return "", err
 	}
 	return filepath.Abs(destination)
 }

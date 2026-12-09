@@ -338,6 +338,7 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 		engine += ".exe"
 	}
 	license := "a/b/engines/Stockfish-LICENSE.txt"
+	tag := "a/b/engines/Stockfish-RELEASE.txt"
 	release := []string{"stockfish/", "", "stockfish/stockfish-test", "engine", "stockfish/Copying.txt", "license", "stockfish/README.md", "readme"}
 	traversal := []string{"../../evil", "evil", "../../stockfish", "engine"}
 	missing := []string{"stockfish/", "", "stockfish/README.md", "readme"}
@@ -353,8 +354,8 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 			err       string
 			installed bool // an engine and license are installed before the test
 		}{
-			{"release layout", format.build(release...), []string{license, engine}, "", false},
-			{"path traversal", format.build(traversal...), []string{engine}, "", false},
+			{"release layout", format.build(release...), []string{license, tag, engine}, "", false},
+			{"path traversal", format.build(traversal...), []string{tag, engine}, "", false},
 			{"missing executable", format.build(missing...), nil, "executable not found", false},
 			{"missing executable over installed engine", format.build(missing...), []string{license, engine}, "executable not found", true},
 			{"two executables", format.build(twoEngines...), nil, "more than one Stockfish executable", false},
@@ -401,6 +402,9 @@ func TestInstallEngineExtractsArchives(t *testing.T) {
 					}
 					if body, _ := os.ReadFile(path); string(body) != "engine" {
 						t.Fatalf("engine contains %q", body)
+					}
+					if got := installedRelease(); got != stockfishTag {
+						t.Fatalf("installed release %q, want %q", got, stockfishTag)
 					}
 				}
 			})
@@ -529,5 +533,54 @@ func TestInstallEngineInterruptedExtractionKeepsOldEngine(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir("engines"); len(entries) != 1 {
 		t.Fatalf("files left after a failed extraction: %v", entries)
+	}
+}
+
+func TestInstallEngineFailureKeepsReleaseFile(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		install func(t *testing.T) error
+	}{
+		{"bad checksum", func(t *testing.T) error {
+			release, download := fakeRelease(t, ".zip", "sha256:"+strings.Repeat("0", 64))
+			useTransport(t, fakeGitHub{"https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/" + stockfishTag: release, download: zipArchive("stockfish/stockfish-test", "engine")})
+			_, err := installEngine(context.Background())
+			return err
+		}},
+		{"no engine", func(t *testing.T) error {
+			_, err := installArchive(t, ".zip", zipArchive("stockfish/README.md", "readme"))
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inTempDir(t)
+			if err := os.MkdirAll("engines", 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join("engines", "Stockfish-RELEASE.txt"), []byte("sf_old\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.install(t); err == nil {
+				t.Fatal("want an install error")
+			}
+			if got := installedRelease(); got != "sf_old" {
+				t.Fatalf("installed release %q, want sf_old", got)
+			}
+		})
+	}
+}
+
+func TestEnginePathIgnoresReleaseFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("STOCKFISH_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	if err := os.MkdirAll("engines", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("engines", "Stockfish-RELEASE.txt"), []byte(stockfishTag), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := enginePath(); got != "" {
+		t.Fatalf("enginePath() = %q, want the release file ignored", got)
 	}
 }
