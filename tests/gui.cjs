@@ -90,6 +90,12 @@ const path = require('node:path');
    assert((await page.locator('#playerTitle').textContent()).toLowerCase().includes((process.env.CHESS_USERNAME || 'Hikaru').toLowerCase()));
    await page.screenshot({ path: 'test-results/live-profile.png', fullPage: true });
   }
+  // Remove the saved player from the home list.
+  await page.locator('#back').click();
+  await page.locator('#saved').selectOption('practicepartner');
+  page.once('dialog', d => d.accept());
+  await page.locator('#removeButton').click();
+  await page.waitForFunction(() => ![...document.querySelectorAll('#saved option')].some(o => o.value === 'practicepartner'));
   assert(percentages.includes(100));
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
