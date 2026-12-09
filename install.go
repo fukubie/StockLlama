@@ -212,7 +212,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 		}
 	}
 	// Count engine entries before writing anything, so an archive with
-	// several leaves the installed engine untouched.
+	// none or several leaves the installed engine untouched.
 	engines := 0
 	if err := walk(func(name string, _ io.Reader) error {
 		if isEngine(name) {
@@ -224,6 +224,9 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	}
 	if engines > 1 {
 		return "", fmt.Errorf("engine download contains more than one Stockfish executable")
+	}
+	if engines == 0 {
+		return "", fmt.Errorf("engine executable not found in download")
 	}
 	if err := walk(write); err != nil {
 		return "", err
