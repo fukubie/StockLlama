@@ -34,7 +34,7 @@ func (e *budgetEngine) Analyse(fen string, ms int) (evaluation, error) {
 }
 func TestRepeatedPositionsReuseAnalysis(t *testing.T) {
 	e := &budgetEngine{}
-	p, err := buildProfile([]rawGame{{PGN: demo}, {PGN: demo}}, "Target", e, nil)
+	p, err := buildProfile(context.Background(), []rawGame{{PGN: demo}, {PGN: demo}}, "Target", e, nil)
 	if err != nil || p.Games != 2 {
 		t.Fatal(p, err)
 	}
@@ -59,7 +59,7 @@ func TestMoveLimitAndAccurateProgress(t *testing.T) {
 	raw := "[White \"Target\"]\n[Black \"Other\"]\n" + g.String()
 	e := &budgetEngine{}
 	last, total := 0, 0
-	p, err := buildProfile([]rawGame{{PGN: raw}}, "Target", e, func(done, n int) {
+	p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", e, func(done, n int) {
 		if done < last || done > n {
 			t.Fatal("invalid progress")
 		}

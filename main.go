@@ -309,7 +309,7 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 			return err
 		}
 		defer e.Close()
-		p, err = buildProfile(games, username, e, func(done, total int) {
+		p, err = buildProfile(ctx, games, username, e, func(done, total int) {
 			a.mu.Lock()
 			a.job.Done = done
 			a.job.Total = total

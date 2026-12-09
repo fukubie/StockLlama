@@ -325,7 +325,7 @@ func validateProfile(p *profile) error {
 	}
 	return nil
 }
-func buildProfile(games []rawGame, username string, e analyser, progress func(int, int)) (*profile, error) {
+func buildProfile(ctx context.Context, games []rawGame, username string, e analyser, progress func(int, int)) (*profile, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("enter a valid target username")
 	}
@@ -367,6 +367,9 @@ func buildProfile(games []rawGame, username string, e analyser, progress func(in
 	}
 	cache := map[string]evaluation{}
 	analyse := func(pos *chess.Position) (evaluation, error) {
+		if err := ctx.Err(); err != nil {
+			return evaluation{}, err
+		}
 		fen := pos.String()
 		if value, ok := cache[fen]; ok {
 			return value, nil
