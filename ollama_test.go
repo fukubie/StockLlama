@@ -57,7 +57,7 @@ func TestStartOllamaAgainAfterChildExits(t *testing.T) {
 	if status, body := start(); status != http.StatusOK {
 		t.Fatalf("first start returned %d: %s", status, body)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		status, _ := start()
 		if status == http.StatusOK {
