@@ -41,6 +41,7 @@ Dependabot cannot bump it, so update it by hand when a new release ships
 Find the latest non-prerelease tag with `gh release list -R official-stockfish/Stockfish`
 Check that the release still has `universal` builds for each platform and `stockfish-macos-universal`
 Change the constant, run the checks, and test an install from the app
+The weekly `Stockfish release` workflow fails when a newer release ships
 
 ## Privacy
 
