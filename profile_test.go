@@ -588,3 +588,46 @@ func TestPGNPercentEscapeLineBetweenGames(t *testing.T) {
 		t.Fatalf("got %d games, want 2: %v", len(g), err)
 	}
 }
+
+func TestGameID(t *testing.T) {
+	const lichess = `[Event "Rated Blitz game"]
+[Site "https://lichess.org/AbCd1234"]
+[White "Alice"]
+[Black "Bob"]
+[UTCDate "2026.01.02"]
+
+1. e4 e5 2. Nf3 Nc6 1-0`
+	const file = "1. d4 d5 2. c4 e6 0-1"
+	// Rows with the same game must share an ID; rows with different games must not.
+	tests := []struct {
+		name, game, pgn, want string
+	}{
+		{"chess.com", "A", `[Event "Live Chess"]
+[Site "Chess.com"]
+[White "Alice"]
+[Black "Bob"]
+[Link "https://www.chess.com/game/live/123456789"]
+
+1. e4 e5 1-0`, "https://www.chess.com/game/live/123456789"},
+		{"lichess", "B", lichess, "https://lichess.org/AbCd1234"},
+		{"lichess /white", "B", strings.Replace(lichess, "AbCd1234", "AbCd1234/white?x=1#5", 1), "https://lichess.org/AbCd1234"},
+		{"file", "C", file, ""},
+		{"file with clocks", "C", "1. d4 { [%clk 0:09:58] } d5 { [%clk 0:09:57] }\n2. c4\te6 0-1", ""},
+		{"other moves", "D", "1. d4 d5 2. c4 c6 0-1", ""},
+		{"other players", "E", "[White \"Carol\"]\n[Black \"Dave\"]\n\n" + file, ""},
+	}
+	byID := map[string]string{}
+	for _, tt := range tests {
+		got := gameID(tt.pgn)
+		if tt.want != "" && got != tt.want {
+			t.Errorf("%s: gameID = %q, want %q", tt.name, got, tt.want)
+		}
+		if game, ok := byID[got]; ok && game != tt.game {
+			t.Errorf("%s: game %s shares ID %q with game %s", tt.name, tt.game, got, game)
+		}
+		byID[got] = tt.game
+	}
+	if len(byID) != 5 {
+		t.Errorf("got %d distinct IDs, want 5", len(byID))
+	}
+}
