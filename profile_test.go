@@ -394,7 +394,7 @@ func TestRealStockfish(t *testing.T) {
 	if path == "" {
 		t.Skip("set STOCKLLAMA_TEST_ENGINE for real-engine integration")
 	}
-	e, err := newEngine(path)
+	e, err := newEngine(path, engineOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

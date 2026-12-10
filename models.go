@@ -25,10 +25,13 @@ type settings struct {
 	Engine   string `json:"engine"`
 	APIKey   string `json:"api_key,omitempty"`
 	UseGPU   bool   `json:"use_gpu"`
+	// EngineThreads and EngineHashMB set Stockfish resources. Zero means the default.
+	EngineThreads int `json:"engine_threads"`
+	EngineHashMB  int `json:"engine_hash_mb"`
 }
 
 func defaultSettings() settings {
-	return settings{Provider: "builtin", Endpoint: "http://127.0.0.1:11434", Folder: defaultOllamaFolder(), Engine: enginePath(), UseGPU: true}
+	return settings{Provider: "builtin", Endpoint: "http://127.0.0.1:11434", Folder: defaultOllamaFolder(), Engine: enginePath(), UseGPU: true, EngineThreads: defaultEngineThreads, EngineHashMB: defaultEngineHashMB}
 }
 func defaultOllamaFolder() string {
 	if folder := os.Getenv("OLLAMA_MODELS"); folder != "" {
@@ -40,6 +43,12 @@ func defaultOllamaFolder() string {
 func validSettings(s settings) error {
 	if s.Provider != "builtin" && s.Provider != "ollama" && s.Provider != "api" {
 		return fmt.Errorf("choose built-in, Ollama, or an API-compatible provider")
+	}
+	if s.EngineThreads < 0 || s.EngineThreads > maxEngineThreads {
+		return fmt.Errorf("stockfish threads must be from 1 to %d", maxEngineThreads)
+	}
+	if s.EngineHashMB < 0 || s.EngineHashMB > maxEngineHashMB {
+		return fmt.Errorf("stockfish hash must be from 1 to %d MB", maxEngineHashMB)
 	}
 	if s.Provider == "builtin" {
 		return nil

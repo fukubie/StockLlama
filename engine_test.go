@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,7 +48,7 @@ func TestNewEngineFailsWhenProcessExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if _, err := newEngine(path); err == nil {
+	if _, err := newEngine(path, engineOptions{}); err == nil {
 		t.Fatal("newEngine succeeded with a process that exits immediately")
 	}
 	if d := time.Since(start); d > 2*time.Second {
@@ -207,5 +209,42 @@ func TestEnginePathReturnsAbsoluteEnvUnchanged(t *testing.T) {
 	got := enginePath()
 	if got != abs {
 		t.Fatalf("enginePath() = %q, want %q", got, abs)
+	}
+}
+
+func TestNewEngineSendsThreadsAndHash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fixture")
+	}
+	for _, tc := range []struct {
+		name string
+		opt  engineOptions
+		want []string
+	}{
+		{"defaults", engineOptions{}, []string{"setoption name Threads value 1", "setoption name Hash value 16"}},
+		{"custom", engineOptions{Threads: 4, HashMB: 256}, []string{"setoption name Threads value 4", "setoption name Hash value 256"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			log := filepath.Join(dir, "input.log")
+			path := filepath.Join(dir, "fake-stockfish")
+			script := "#!/bin/sh\nwhile read -r line; do\n  echo \"$line\" >> '" + log + "'\n  case \"$line\" in\n    uci) echo uciok ;;\n    isready) echo readyok ;;\n  esac\ndone\n"
+			if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			e, err := newEngine(path, tc.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.Close()
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if !slices.Equal(got, append(append([]string{"uci"}, tc.want...), "isready")) {
+				t.Fatalf("engine input = %q", got)
+			}
+		})
 	}
 }

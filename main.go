@@ -61,10 +61,11 @@ type app struct {
 	token          string
 	ollama         *managedOllama
 	ollamaStopping bool
-	// engineMu guards playEngine and playPath, so searches never hold mu.
-	engineMu   sync.Mutex
-	playEngine searchEngine
-	playPath   string
+	// engineMu guards playEngine, playPath and playOptions, so searches never hold mu.
+	engineMu    sync.Mutex
+	playEngine  searchEngine
+	playPath    string
+	playOptions engineOptions
 }
 
 type managedOllama struct {
@@ -329,7 +330,7 @@ func (a *app) learn(ctx context.Context, username string, limit int, filename, c
 		if len(games) > 200 {
 			return fmt.Errorf("import at most 200 games at a time")
 		}
-		e, err := startEngine(s.Engine)
+		e, err := startEngine(s.Engine, s.engineOptions())
 		if err != nil {
 			return err
 		}
@@ -457,13 +458,20 @@ func (a *app) handler() http.Handler {
 		if s.APIKey == "" && !input.ClearKey {
 			s.APIKey = a.settings.APIKey
 		}
+		// The settings form does not send engine options, so keep the saved ones.
+		if s.EngineThreads == 0 {
+			s.EngineThreads = a.settings.EngineThreads
+		}
+		if s.EngineHashMB == 0 {
+			s.EngineHashMB = a.settings.EngineHashMB
+		}
 		safe := s
 		safe.APIKey = ""
 		if err := atomicJSON(filepath.Join(a.dir, "settings.json"), safe); err != nil {
 			fail(w, err)
 			return
 		}
-		// Analyse restarts the play engine when the engine path changes.
+		// Analyse restarts the play engine when the engine path or options change.
 		a.settings = s
 		writeJSON(w, map[string]bool{"saved": true, "has_key": s.APIKey != ""})
 	})
@@ -571,7 +579,7 @@ func (a *app) handler() http.Handler {
 			if err != nil {
 				return err
 			}
-			e, err := newEngine(path)
+			e, err := newEngine(path, engineOptions{})
 			if err != nil {
 				return err
 			}
