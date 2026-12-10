@@ -89,13 +89,15 @@ type statusError int
 
 func (e statusError) Error() string { return fmt.Sprintf("server returned %d", int(e)) }
 
-// getJSON retries one 429 and returns source-neutral errors; callers add wording for the site they called.
-func getJSON(ctx context.Context, client *http.Client, url string, target any) error {
+// getBody retries one 429 and returns source-neutral errors; callers add wording for the site they called.
+// The returned body is capped at 32 MiB and must be closed.
+func getBody(ctx context.Context, client *http.Client, url, accept string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", accept)
 	res, err := client.Do(req)
 	if err == nil && res.StatusCode == http.StatusTooManyRequests {
 		res.Body.Close()
@@ -105,19 +107,30 @@ func getJSON(ctx context.Context, client *http.Client, url string, target any) e
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %w", errRequest, ctx.Err())
+			return nil, fmt.Errorf("%w: %w", errRequest, ctx.Err())
 		case <-time.After(wait):
 		}
 		res, err = client.Do(req)
 	}
 	if err != nil {
-		return fmt.Errorf("%w: %w", errRequest, err)
+		return nil, fmt.Errorf("%w: %w", errRequest, err)
 	}
-	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return statusError(res.StatusCode)
+		res.Body.Close()
+		return nil, statusError(res.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(res.Body, 32<<20)).Decode(target)
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.LimitReader(res.Body, 32<<20), res.Body}, nil
+}
+func getJSON(ctx context.Context, client *http.Client, url string, target any) error {
+	body, err := getBody(ctx, client, url, "application/json")
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	return json.NewDecoder(body).Decode(target)
 }
 func chessComError(err error) error {
 	var status statusError

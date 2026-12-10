@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -453,6 +454,23 @@ func TestFetchNotFoundNamesUsername(t *testing.T) {
 	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
 	if e == nil || e.Error() != "chess.com returned 404; check username or try again later" {
 		t.Fatal(e)
+	}
+}
+func TestGetBodyReadsPlainText(t *testing.T) {
+	accept := ""
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Get("Accept")
+		fmt.Fprint(w, demo)
+	}))
+	defer s.Close()
+	body, e := getBody(context.Background(), s.Client(), s.URL, "application/x-chess-pgn")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer body.Close()
+	text, e := io.ReadAll(body)
+	if e != nil || string(text) != demo || accept != "application/x-chess-pgn" {
+		t.Fatalf("body %q, Accept %q, error %v", text, accept, e)
 	}
 }
 
