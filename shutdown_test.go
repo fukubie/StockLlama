@@ -111,11 +111,11 @@ func TestShutdownWaitsForCancelledJob(t *testing.T) {
 	a := newApp(t.TempDir())
 	started := make(chan struct{})
 	a.mu.Lock()
-	err := a.begin("test", func() error {
+	err := a.begin("test", func(ctx context.Context) error {
 		close(started)
-		<-a.ctx.Done()
+		<-ctx.Done()
 		time.Sleep(50 * time.Millisecond)
-		return a.ctx.Err()
+		return ctx.Err()
 	})
 	a.mu.Unlock()
 	if err != nil {
@@ -137,7 +137,7 @@ func TestShutdownGivesUpOnStuckJob(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	a.mu.Lock()
-	err := a.begin("test", func() error {
+	err := a.begin("test", func(context.Context) error {
 		<-release
 		return nil
 	})

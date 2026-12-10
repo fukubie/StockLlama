@@ -78,7 +78,7 @@ func recommendedGames(games []rawGame) int {
 	return max(1, count)
 }
 
-// startEngine starts the play engine. Tests replace it with a fake.
+// startEngine starts an engine for play or analysis. Tests replace it with a fake.
 var startEngine = func(path string) (searchEngine, error) {
 	e, err := newEngine(path)
 	if err != nil {
