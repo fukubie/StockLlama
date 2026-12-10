@@ -61,7 +61,7 @@ func (h recentHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
 func (h *recentHeap) Push(v any)        { *h = append(*h, v.(rawGame)) }
 func (h *recentHeap) Pop() any          { old := *h; v := old[len(old)-1]; *h = old[:len(old)-1]; return v }
 
-var usernameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,25}$`)
+var usernameRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,30}$`)
 
 // archiveMonth matches the part of a monthly archive URL after the player's games path.
 var archiveMonth = regexp.MustCompile(`^/\d{4}/\d{2}$`)

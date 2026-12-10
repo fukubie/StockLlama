@@ -291,6 +291,30 @@ func TestProfileValidation(t *testing.T) {
 		})
 	}
 }
+func TestUsernamePattern(t *testing.T) {
+	for _, tc := range []struct {
+		name, username string
+		ok             bool
+	}{
+		{"empty", "", false},
+		{"one char", "a", true},
+		{"underscore and hyphen", "a_b-c", true},
+		{"25 chars", strings.Repeat("a", 25), true},
+		{"30 chars", strings.Repeat("a", 30), true},
+		{"31 chars", strings.Repeat("a", 31), false},
+		{"space", "a b", false},
+		{"dot", "a.b", false},
+		{"path traversal", "../bad", false},
+		{"non-ASCII", "café", false},
+		{"trailing newline", "abc\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := usernameRE.MatchString(tc.username); got != tc.ok {
+				t.Fatalf("usernameRE.MatchString(%q) = %v, want %v", tc.username, got, tc.ok)
+			}
+		})
+	}
+}
 func TestProfileSizeLimits(t *testing.T) {
 	start := chess.StartingPosition().String()
 	drills := func(n int) []puzzle {
