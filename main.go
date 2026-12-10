@@ -56,6 +56,7 @@ type app struct {
 	human          chess.Color
 	job            job
 	jobs           sync.WaitGroup
+	cancelJob      context.CancelFunc // nil when no job runs
 	dir            string
 	token          string
 	ollama         *managedOllama
@@ -261,19 +262,28 @@ func (a *app) board(message string) boardResponse {
 	}
 	return boardResponse{Fen: pos.String(), Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
 }
-func (a *app) begin(message string, fn func() error) error {
+
+// begin runs fn in the background as the only job. Callers must hold a.mu.
+// When fn stops because ctx was cancelled, its error must wrap ctx.Err().
+func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 	if a.job.Busy {
 		return fmt.Errorf("another task is running")
 	}
 	a.job = job{Busy: true, Message: message}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.cancelJob = cancel
 	a.jobs.Add(1)
 	go func() {
 		defer a.jobs.Done()
-		err := fn()
+		defer cancel()
+		err := fn(ctx)
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		a.cancelJob = nil
 		a.job.Busy = false
-		if err != nil {
+		if errors.Is(err, context.Canceled) {
+			a.job.Message = "Cancelled"
+		} else if err != nil {
 			a.job.Error = err.Error()
 			a.job.Message = "Task failed"
 		} else {
@@ -283,11 +293,11 @@ func (a *app) begin(message string, fn func() error) error {
 	}()
 	return nil
 }
-func (a *app) learn(username string, limit int, filename, content string) error {
+func (a *app) learn(ctx context.Context, username string, limit int, filename, content string) error {
 	a.mu.Lock()
 	s := a.settings
 	a.mu.Unlock()
-	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
 	var games []rawGame
 	var p *profile
@@ -310,7 +320,7 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 		if len(games) > 200 {
 			return fmt.Errorf("import at most 200 games at a time")
 		}
-		e, err := newEngine(s.Engine)
+		e, err := startEngine(s.Engine)
 		if err != nil {
 			return err
 		}
@@ -326,6 +336,10 @@ func (a *app) learn(username string, limit int, filename, content string) error 
 		if err != nil {
 			return err
 		}
+	}
+	// A cancel can arrive during the last search or a file import.
+	if err = ctx.Err(); err != nil {
+		return err
 	}
 	if err = a.saveProfile(p); err != nil {
 		return err
@@ -539,8 +553,8 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/engine/install", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		err := a.begin("Downloading official Stockfish…", func() error {
-			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
+		err := a.begin("Downloading official Stockfish…", func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 			defer cancel()
 			// Stop the play engine so Windows lets the install replace its file.
 			a.closeEngine()
@@ -584,12 +598,28 @@ func (a *app) handler() http.Handler {
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		err := a.begin("Fetching games…", func() error { return a.learn(in.Username, in.Limit, in.Filename, in.Content) })
+		err := a.begin("Fetching games…", func(ctx context.Context) error {
+			return a.learn(ctx, in.Username, in.Limit, in.Filename, in.Content)
+		})
 		if err != nil {
 			fail(w, err)
 			return
 		}
 		writeJSON(w, map[string]bool{"started": true})
+	})
+	// Cancel asks the job to stop. A job already past its last check, such as an
+	// install that is extracting, still finishes and reports "Ready".
+	mux.HandleFunc("POST /api/cancel", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.cancelJob == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			writeJSON(w, map[string]string{"error": "no task is running"})
+			return
+		}
+		a.cancelJob()
+		writeJSON(w, map[string]bool{"cancelling": true})
 	})
 	mux.HandleFunc("POST /api/load", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

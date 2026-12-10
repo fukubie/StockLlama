@@ -408,7 +408,7 @@ func TestInvalidMoveDoesNotChangeBoard(t *testing.T) {
 func TestBusyJobCannotOverlap(t *testing.T) {
 	a := newApp(t.TempDir())
 	a.job.Busy = true
-	if e := a.begin("second", func() error { return nil }); e == nil {
+	if e := a.begin("second", func(context.Context) error { return nil }); e == nil {
 		t.Fatal("overlapped jobs")
 	}
 	code, _ := request(t, a, "POST", "/api/settings", defaultSettings())
@@ -421,7 +421,7 @@ func TestImportSavedProfileOffline(t *testing.T) {
 	p := fixture(t)
 	data, _ := json.Marshal(p)
 	a.settings.Engine = "missing-engine"
-	if err := a.learn("", 0, "saved.json", string(data)); err != nil {
+	if err := a.learn(context.Background(), "", 0, "saved.json", string(data)); err != nil {
 		t.Fatal(err)
 	}
 	if a.current.Username != "Target" {
