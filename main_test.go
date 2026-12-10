@@ -295,7 +295,7 @@ func TestStateJSONKeys(t *testing.T) {
 		}
 		return got
 	}
-	top := []string{"board", "engine_installed", "has_key", "job", "profile", "profiles", "settings"}
+	top := []string{"board", "engine_installed", "engine_release", "engine_release_pinned", "has_key", "job", "profile", "profiles", "settings"}
 	got := state()
 	expectKeys(t, "no profile state", got, top...)
 	if profile, ok := got["profile"]; !ok || profile != nil {
@@ -316,6 +316,36 @@ func TestStateJSONKeys(t *testing.T) {
 		t.Fatalf("profile = %T, want object", got["profile"])
 	}
 	expectKeys(t, "profile", profile, "analysed_moves", "games", "notes", "openings", "puzzle_count", "record", "username")
+}
+func TestStateEngineRelease(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("engines", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("engines", "Stockfish-RELEASE.txt"), []byte("sf_old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := filepath.Abs(localEngine())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(dir)
+	for _, tc := range []struct{ name, engine, want string }{
+		{"installed by the app", installed, "sf_old"},
+		{"custom engine", filepath.Join(dir, "custom", "stockfish"), ""},
+		{"custom engine in engines", filepath.Join(filepath.Dir(installed), "stockfish-custom"), ""},
+		{"no engine", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.settings.Engine = tc.engine
+			code, data := request(t, a, "GET", "/api/state", nil)
+			var got map[string]any
+			if err := json.Unmarshal(data, &got); code != 200 || err != nil || got["engine_release"] != tc.want || got["engine_release_pinned"] != stockfishTag {
+				t.Fatalf("/api/state = %d %s, want release %q and pinned %q", code, data, tc.want, stockfishTag)
+			}
+		})
+	}
 }
 func TestDrillWrongCorrectReveal(t *testing.T) {
 	a := newApp(t.TempDir())

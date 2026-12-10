@@ -35,6 +35,15 @@ func (p *progressReader) Read(b []byte) (int, error) {
 // Dependabot cannot bump it; see CONTRIBUTING.md.
 const stockfishTag = "sf_19"
 
+// localEngine returns the relative path installEngine installs Stockfish to.
+func localEngine() string {
+	path := filepath.Join("engines", "stockfish-local")
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	return path
+}
+
 // installedRelease returns the Stockfish release tag recorded by the last
 // successful install, or "" if none is recorded.
 func installedRelease() string {
@@ -127,10 +136,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if digest == "" || digest != "sha256:"+hex.EncodeToString(hash.Sum(nil)) {
 		return "", fmt.Errorf("engine download failed checksum verification")
 	}
-	destination := filepath.Join("engines", "stockfish-local")
-	if runtime.GOOS == "windows" {
-		destination += ".exe"
-	}
+	destination := localEngine()
 	isEngine := func(name string) bool {
 		base := filepath.Base(name)
 		return strings.HasPrefix(base, "stockfish") && (strings.HasSuffix(base, ".exe") || !strings.Contains(base, "."))

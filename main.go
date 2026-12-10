@@ -216,13 +216,16 @@ type modelsResponse struct {
 	Models  []string `json:"models"`
 }
 type stateResponse struct {
-	Board           boardResponse           `json:"board"`
-	EngineInstalled bool                    `json:"engine_installed"`
-	HasKey          bool                    `json:"has_key"`
-	Job             job                     `json:"job"`
-	Profile         *profileSummaryResponse `json:"profile"`
-	Profiles        []string                `json:"profiles"`
-	Settings        settings                `json:"settings"`
+	Board           boardResponse `json:"board"`
+	EngineInstalled bool          `json:"engine_installed"`
+	// EngineRelease is empty when the app did not install the engine in use.
+	EngineRelease       string                  `json:"engine_release"`
+	EngineReleasePinned string                  `json:"engine_release_pinned"`
+	HasKey              bool                    `json:"has_key"`
+	Job                 job                     `json:"job"`
+	Profile             *profileSummaryResponse `json:"profile"`
+	Profiles            []string                `json:"profiles"`
+	Settings            settings                `json:"settings"`
 }
 
 // drillResponse is the JSON body of POST /api/drill. Fields are in
@@ -252,7 +255,13 @@ func (a *app) state() stateResponse {
 	settings.APIKey = ""
 	settings.Folder = ""
 	settings.Engine = ""
-	return stateResponse{Settings: settings, HasKey: hasKey, Profile: profileSummary(a.current), Profiles: a.profiles(), Job: a.job, Board: a.board(""), EngineInstalled: a.settings.Engine != ""}
+	release := ""
+	// The release file stays on disk after a switch to a custom engine.
+	// Ignore case because Windows paths can differ in case between runs.
+	if local, err := filepath.Abs(localEngine()); err == nil && strings.EqualFold(a.settings.Engine, local) {
+		release = installedRelease()
+	}
+	return stateResponse{Settings: settings, HasKey: hasKey, Profile: profileSummary(a.current), Profiles: a.profiles(), Job: a.job, Board: a.board(""), EngineInstalled: a.settings.Engine != "", EngineRelease: release, EngineReleasePinned: stockfishTag}
 }
 func (a *app) board(message string) boardResponse {
 	pos := a.game.Position()
