@@ -768,7 +768,8 @@ func expectQuickState(t *testing.T, a *app) {
 			if code != 200 {
 				t.Fatal(path, code)
 			}
-		case <-time.After(100 * time.Millisecond):
+		// 2 s so loaded CI runners do not flake; the real hang is unbounded.
+		case <-time.After(2 * time.Second):
 			t.Fatalf("%s blocked while the engine was busy", path)
 		}
 	}
