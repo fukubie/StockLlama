@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -56,7 +57,21 @@ func enginePath() string {
 	return found
 }
 
-func newEngine(path string) (*engine, error) {
+const (
+	defaultEngineThreads = 1
+	maxEngineThreads     = 128
+	defaultEngineHashMB  = 16
+	maxEngineHashMB      = 4096
+)
+
+// engineOptions holds the Stockfish Threads and Hash values. Zero means the default.
+type engineOptions struct{ Threads, HashMB int }
+
+func (s settings) engineOptions() engineOptions {
+	return engineOptions{Threads: s.EngineThreads, HashMB: s.EngineHashMB}
+}
+
+func newEngine(path string, opt engineOptions) (*engine, error) {
 	if path == "" {
 		return nil, fmt.Errorf("stockfish not found. Install it in Settings")
 	}
@@ -98,10 +113,10 @@ func newEngine(path string) (*engine, error) {
 		err = e.until("uciok")
 	}
 	if err == nil {
-		err = e.send("setoption name Threads value 1")
+		err = e.send(fmt.Sprintf("setoption name Threads value %d", cmp.Or(opt.Threads, defaultEngineThreads)))
 	}
 	if err == nil {
-		err = e.send("setoption name Hash value 16")
+		err = e.send(fmt.Sprintf("setoption name Hash value %d", cmp.Or(opt.HashMB, defaultEngineHashMB)))
 	}
 	if err == nil {
 		err = e.send("isready")

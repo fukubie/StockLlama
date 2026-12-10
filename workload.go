@@ -79,8 +79,8 @@ func recommendedGames(games []rawGame) int {
 }
 
 // startEngine starts an engine for play or analysis. Tests replace it with a fake.
-var startEngine = func(path string) (searchEngine, error) {
-	e, err := newEngine(path)
+var startEngine = func(path string, opt engineOptions) (searchEngine, error) {
+	e, err := newEngine(path, opt)
 	if err != nil {
 		return nil, err
 	}
@@ -91,20 +91,20 @@ var startEngine = func(path string) (searchEngine, error) {
 // Callers must not hold a.mu. a.mu and a.engineMu are never held together.
 func (a *app) Analyse(fen string, ms int) (evaluation, error) {
 	a.mu.Lock()
-	path := a.settings.Engine
+	path, opt := a.settings.Engine, a.settings.engineOptions()
 	a.mu.Unlock()
 	a.engineMu.Lock()
 	defer a.engineMu.Unlock()
-	if a.playEngine != nil && a.playPath != path {
+	if a.playEngine != nil && (a.playPath != path || a.playOptions != opt) {
 		a.playEngine.Close()
 		a.playEngine = nil
 	}
 	if a.playEngine == nil {
-		e, err := startEngine(path)
+		e, err := startEngine(path, opt)
 		if err != nil {
 			return evaluation{}, err
 		}
-		a.playEngine, a.playPath = e, path
+		a.playEngine, a.playPath, a.playOptions = e, path, opt
 	}
 	value, err := a.playEngine.Analyse(fen, ms)
 	if err != nil {

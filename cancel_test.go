@@ -48,7 +48,7 @@ func TestCancelAnalysis(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := &slowEngine{searching: make(chan struct{}, 2), release: make(chan struct{})}
 			old := startEngine
-			startEngine = func(string) (searchEngine, error) { return e, nil }
+			startEngine = func(string, engineOptions) (searchEngine, error) { return e, nil }
 			t.Cleanup(func() { startEngine = old })
 			a := newApp(t.TempDir())
 			saved := fixture(t)

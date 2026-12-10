@@ -474,7 +474,16 @@ func TestSettingsValidation(t *testing.T) {
 		name  string
 		s     settings
 		valid bool
-	}{{"offline", settings{Provider: "builtin"}, true}, {"local", settings{Provider: "ollama", Endpoint: "http://127.0.0.1:11434"}, true}, {"HTTPS", settings{Provider: "api", Endpoint: "https://example.com/v1"}, true}, {"HTTP remote", settings{Provider: "api", Endpoint: "http://example.com/v1"}, false}, {"embedded credentials", settings{Provider: "api", Endpoint: "https://secret@example.com/v1"}, false}, {"query credential", settings{Provider: "api", Endpoint: "https://example.com?key=secret"}, false}, {"remote ollama", settings{Provider: "ollama", Endpoint: "https://example.com"}, false}, {"invalid provider", settings{Provider: "unknown"}, false}} {
+	}{{"offline", settings{Provider: "builtin"}, true}, {"local", settings{Provider: "ollama", Endpoint: "http://127.0.0.1:11434"}, true}, {"HTTPS", settings{Provider: "api", Endpoint: "https://example.com/v1"}, true}, {"HTTP remote", settings{Provider: "api", Endpoint: "http://example.com/v1"}, false}, {"embedded credentials", settings{Provider: "api", Endpoint: "https://secret@example.com/v1"}, false}, {"query credential", settings{Provider: "api", Endpoint: "https://example.com?key=secret"}, false}, {"remote ollama", settings{Provider: "ollama", Endpoint: "https://example.com"}, false}, {"invalid provider", settings{Provider: "unknown"}, false},
+		{"default engine options", settings{Provider: "builtin", EngineThreads: 0, EngineHashMB: 0}, true},
+		{"lowest engine options", settings{Provider: "builtin", EngineThreads: 1, EngineHashMB: 1}, true},
+		{"highest engine options", settings{Provider: "builtin", EngineThreads: maxEngineThreads, EngineHashMB: maxEngineHashMB}, true},
+		{"negative threads", settings{Provider: "builtin", EngineThreads: -1}, false},
+		{"too many threads", settings{Provider: "builtin", EngineThreads: maxEngineThreads + 1}, false},
+		{"negative hash", settings{Provider: "builtin", EngineHashMB: -1}, false},
+		{"hash too large", settings{Provider: "builtin", EngineHashMB: maxEngineHashMB + 1}, false},
+		{"API provider checks threads", settings{Provider: "api", Endpoint: "https://example.com/v1", EngineThreads: maxEngineThreads + 1}, false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if (validSettings(tc.s) == nil) != tc.valid {
 				t.Fatal(tc.s)
@@ -626,7 +635,7 @@ func TestBuiltinCoachAndMissingModel(t *testing.T) {
 	}
 }
 func TestInvalidEngine(t *testing.T) {
-	if e, err := newEngine("no-such-stockfish"); err == nil {
+	if e, err := newEngine("no-such-stockfish", engineOptions{}); err == nil {
 		e.Close()
 		t.Fatal("missing executable accepted")
 	}
@@ -808,7 +817,7 @@ func TestSlowEngineDoesNotBlockState(t *testing.T) {
 	starting, started := make(chan struct{}), make(chan struct{})
 	e := &slowEngine{searching: make(chan struct{}), release: make(chan struct{})}
 	old := startEngine
-	startEngine = func(string) (searchEngine, error) { starting <- struct{}{}; <-started; return e, nil }
+	startEngine = func(string, engineOptions) (searchEngine, error) { starting <- struct{}{}; <-started; return e, nil }
 	t.Cleanup(func() { startEngine = old })
 	a := newApp(t.TempDir())
 	p := fixture(t)
@@ -851,7 +860,7 @@ func (e *countEngine) Close() { e.closed++ }
 func TestPlayGameChangedDuringSearch(t *testing.T) {
 	e := &slowEngine{searching: make(chan struct{}), release: make(chan struct{})}
 	old := startEngine
-	startEngine = func(string) (searchEngine, error) { return e, nil }
+	startEngine = func(string, engineOptions) (searchEngine, error) { return e, nil }
 	t.Cleanup(func() { startEngine = old })
 	a := newApp(t.TempDir())
 	p := fixture(t)
@@ -882,7 +891,7 @@ func TestEnginePathChangeRestarts(t *testing.T) {
 	var started []string
 	var engines []*countEngine
 	old := startEngine
-	startEngine = func(p string) (searchEngine, error) {
+	startEngine = func(p string, _ engineOptions) (searchEngine, error) {
 		started = append(started, p)
 		e := &countEngine{}
 		engines = append(engines, e)
@@ -902,6 +911,90 @@ func TestEnginePathChangeRestarts(t *testing.T) {
 	a.closeEngine()
 	if engines[1].closed != 1 {
 		t.Fatal("not closed")
+	}
+}
+
+func TestEngineOptionsChangeRestarts(t *testing.T) {
+	var started []engineOptions
+	var engines []*countEngine
+	old := startEngine
+	startEngine = func(_ string, opt engineOptions) (searchEngine, error) {
+		started = append(started, opt)
+		e := &countEngine{}
+		engines = append(engines, e)
+		return e, nil
+	}
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	a.settings.Engine = "one"
+	fen := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	a.Analyse(fen, 1)
+	a.Analyse(fen, 1)
+	a.settings.EngineThreads, a.settings.EngineHashMB = 4, 256
+	a.Analyse(fen, 1)
+	want := []engineOptions{{Threads: 1, HashMB: 16}, {Threads: 4, HashMB: 256}}
+	if !slices.Equal(started, want) || engines[0].closed != 1 {
+		t.Fatal(started, engines[0].closed)
+	}
+	a.closeEngine()
+}
+
+func TestImportUsesEngineOptions(t *testing.T) {
+	var got []engineOptions
+	old := startEngine
+	startEngine = func(_ string, opt engineOptions) (searchEngine, error) {
+		got = append(got, opt)
+		return nil, fmt.Errorf("no engine")
+	}
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	a.settings.EngineThreads, a.settings.EngineHashMB = 8, 512
+	if err := a.learn(context.Background(), "Target", 0, "games.pgn", demo); err == nil {
+		t.Fatal("import succeeded without an engine")
+	}
+	if !slices.Equal(got, []engineOptions{{Threads: 8, HashMB: 512}}) {
+		t.Fatal(got)
+	}
+}
+
+func TestSettingsSaveKeepsEngineOptions(t *testing.T) {
+	a := newApp(t.TempDir())
+	if a.settings.EngineThreads != 1 || a.settings.EngineHashMB != 16 {
+		t.Fatalf("defaults = %d threads, %d MB", a.settings.EngineThreads, a.settings.EngineHashMB)
+	}
+	s := defaultSettings()
+	s.EngineThreads, s.EngineHashMB = 4, 256
+	if code, body := request(t, a, "POST", "/api/settings", s); code != 200 {
+		t.Fatal(code, string(body))
+	}
+	// The settings form does not send the engine options.
+	form := map[string]any{"provider": "builtin", "endpoint": s.Endpoint, "model": "", "folder": s.Folder, "engine": s.Engine, "api_key": "", "clear_key": false, "use_gpu": true}
+	if code, body := request(t, a, "POST", "/api/settings", form); code != 200 {
+		t.Fatal(code, string(body))
+	}
+	if a.settings.EngineThreads != 4 || a.settings.EngineHashMB != 256 {
+		t.Fatalf("form save reset options to %d threads, %d MB", a.settings.EngineThreads, a.settings.EngineHashMB)
+	}
+	if got := newApp(a.dir).settings; got.EngineThreads != 4 || got.EngineHashMB != 256 {
+		t.Fatalf("reload = %d threads, %d MB", got.EngineThreads, got.EngineHashMB)
+	}
+	for _, bad := range []map[string]any{{"provider": "builtin", "engine_threads": maxEngineThreads + 1}, {"provider": "builtin", "engine_hash_mb": -1}, {"provider": "builtin", "engine_threads": "4"}} {
+		if code, _ := request(t, a, "POST", "/api/settings", bad); code != 400 {
+			t.Fatalf("%v saved with code %d", bad, code)
+		}
+	}
+	if a.settings.EngineThreads != 4 || a.settings.EngineHashMB != 256 {
+		t.Fatal("rejected save changed settings")
+	}
+}
+
+func TestNewAppRejectsSavedEngineOptionsOutOfBounds(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"provider":"builtin","engine_threads":1000,"engine_hash_mb":64}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := newApp(dir).settings; got != defaultSettings() {
+		t.Fatalf("settings = %+v, want defaults", got)
 	}
 }
 
