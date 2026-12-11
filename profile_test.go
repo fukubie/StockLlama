@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -539,8 +540,52 @@ func TestFetchLichessGamesErrors(t *testing.T) {
 		t.Fatalf("bad input sent %d requests", calls)
 	}
 	_, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || !strings.Contains(e.Error(), "404") || calls != 1 {
+	if e == nil || e.Error() != "lichess.org has no player with that name" || calls != 1 {
 		t.Fatal(calls, e)
+	}
+}
+func TestLichessError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"rate limited", statusError(http.StatusTooManyRequests), "lichess.org is rate limiting requests; wait a minute and try again"},
+		{"no player", statusError(http.StatusNotFound), "lichess.org has no player with that name"},
+		{"other status", statusError(http.StatusBadGateway), "lichess.org returned 502; try again later"},
+		{"unreachable", fmt.Errorf("%w: %w", errRequest, errors.New("dial tcp: connection refused")), "cannot reach lichess.org; check internet or import a file"},
+		{"timed out", fmt.Errorf("%w: %w", errRequest, context.DeadlineExceeded), "cannot reach lichess.org; check internet or import a file"},
+	} {
+		got := lichessError(tc.err)
+		if got == nil || got.Error() != tc.want {
+			t.Errorf("%s: got %v, want %q", tc.name, got, tc.want)
+		}
+		if got != nil && strings.Contains(strings.ToLower(got.Error()), "chess.com") {
+			t.Errorf("%s: message mentions Chess.com: %v", tc.name, got)
+		}
+	}
+	canceled := fmt.Errorf("%w: %w", errRequest, context.Canceled)
+	if got := lichessError(canceled); !errors.Is(got, context.Canceled) {
+		t.Errorf("canceled: got %v, want the cancellation passed through", got)
+	}
+}
+func TestFetchLichessGamesStatusMessages(t *testing.T) {
+	for _, tc := range []struct {
+		code int
+		want string
+	}{
+		{http.StatusTooManyRequests, "lichess.org is rate limiting requests; wait a minute and try again"},
+		{http.StatusInternalServerError, "lichess.org returned 500; try again later"},
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(tc.code)
+		}))
+		_, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 1)
+		s.Close()
+		if e == nil || e.Error() != tc.want {
+			t.Errorf("%d: got %v, want %q", tc.code, e, tc.want)
+		}
 	}
 }
 func TestFetchLichessGamesHasDeadline(t *testing.T) {
