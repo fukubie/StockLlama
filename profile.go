@@ -197,6 +197,59 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 	return result, nil
 }
 
+// syncChessCom stores every standard Chess.com game of a player. Months before the
+// newest stored game's month are skipped; that month is fetched again for new games.
+// Months are fetched one at a time, as Chess.com asks, each with fetchGames' 12
+// second limit; the whole history has no total limit beyond ctx, so the caller can cancel it.
+func syncChessCom(ctx context.Context, client *http.Client, base, dir, username string) (added int, err error) {
+	if !usernameRE.MatchString(username) {
+		return 0, fmt.Errorf("valid username required")
+	}
+	stored, err := loadStore(dir, "chesscom", username)
+	if err != nil {
+		return 0, err
+	}
+	newest := ""
+	for _, g := range stored {
+		for _, m := range pgnTag.FindAllStringSubmatch(g.PGN, -1) {
+			// UTCDate is YYYY.MM.DD; an unknown date such as ????.??.?? is ignored.
+			if d := m[2]; m[1] == "UTCDate" && len(d) >= 7 && archiveMonth.MatchString("/"+d[:4]+"/"+d[5:7]) {
+				newest = max(newest, "/"+d[:4]+"/"+d[5:7])
+			}
+		}
+	}
+	base = strings.TrimRight(base, "/") + "/" + strings.ToLower(username) + "/games"
+	get := func(url string, target any) error {
+		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		return getJSON(ctx, client, url, target)
+	}
+	var archives struct {
+		Archives []string `json:"archives"`
+	}
+	if err := get(base+"/archives", &archives); err != nil {
+		return 0, chessComError(err)
+	}
+	games := []rawGame{}
+	for _, url := range archives.Archives {
+		if !strings.HasPrefix(url, base) || !archiveMonth.MatchString(url[len(base):]) || url[len(base):] < newest {
+			continue
+		}
+		var month struct {
+			Games []rawGame `json:"games"`
+		}
+		if err := get(url, &month); err != nil {
+			return 0, chessComError(err)
+		}
+		for _, g := range month.Games {
+			if g.Rules == "chess" && g.PGN != "" {
+				games = append(games, g)
+			}
+		}
+	}
+	return addToStore(dir, "chesscom", username, games)
+}
+
 // fetchLichessGames returns a player's most recent standard games, newest first as Lichess sends them.
 func fetchLichessGames(ctx context.Context, client *http.Client, base, username string, limit int) ([]rawGame, error) {
 	if !usernameRE.MatchString(username) || limit < 1 || limit > 200 {
