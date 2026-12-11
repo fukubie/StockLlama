@@ -218,8 +218,56 @@ func fetchLichessGames(ctx context.Context, client *http.Client, base, username 
 	if !usernameRE.MatchString(username) || limit < 1 || limit > 200 {
 		return nil, fmt.Errorf("valid username and 1–200 games required")
 	}
-	url := fmt.Sprintf("%s/api/games/user/%s?max=%d&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false", strings.TrimRight(base, "/"), username, limit)
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	url := fmt.Sprintf("%s/api/games/user/%s?max=%d&%s", strings.TrimRight(base, "/"), username, limit, lichessQuery)
+	games, err := getLichessPGN(ctx, client, url, 12*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return games[:min(len(games), limit)], nil
+}
+
+// lichessQuery keeps Lichess imports to standard chess without clocks or evals.
+const lichessQuery = "perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false"
+
+// syncLichess adds a player's Lichess games to their store: the whole history
+// the first time, then only games from the newest stored game on. Games at
+// that exact time come back again and addToStore drops them.
+func syncLichess(ctx context.Context, client *http.Client, base, dir, username string) (added int, err error) {
+	if !usernameRE.MatchString(username) {
+		return 0, fmt.Errorf("valid username required")
+	}
+	stored, err := loadStore(dir, "lichess", username)
+	if err != nil {
+		return 0, err
+	}
+	// The file keeps insertion order, so check every game for the newest.
+	var newest time.Time
+	for _, g := range stored {
+		tags := map[string]string{}
+		for _, m := range pgnTag.FindAllStringSubmatch(g.PGN, -1) {
+			tags[m[1]] = m[2]
+		}
+		t, err := time.Parse("2006.01.02 15:04:05", tags["UTCDate"]+" "+tags["UTCTime"])
+		if err == nil && t.After(newest) {
+			newest = t
+		}
+	}
+	url := fmt.Sprintf("%s/api/games/user/%s?%s", strings.TrimRight(base, "/"), username, lichessQuery)
+	if !newest.IsZero() {
+		url += fmt.Sprintf("&since=%d", newest.UnixMilli())
+	}
+	// Lichess streams about 20 games a second to anonymous clients, so 10
+	// minutes covers a first sync of roughly 12,000 games.
+	games, err := getLichessPGN(ctx, client, url, 10*time.Minute)
+	if err != nil {
+		return 0, err
+	}
+	return addToStore(dir, "lichess", username, games)
+}
+
+// getLichessPGN fetches one Lichess PGN export within timeout and parses it.
+func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout time.Duration) ([]rawGame, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	body, err := getBody(ctx, client, url, "application/x-chess-pgn")
 	if err != nil {
@@ -233,11 +281,7 @@ func fetchLichessGames(ctx context.Context, client *http.Client, base, username 
 	if strings.TrimSpace(string(text)) == "" {
 		return []rawGame{}, nil
 	}
-	games, err := parsePGN(string(text))
-	if err != nil {
-		return nil, err
-	}
-	return games[:min(len(games), limit)], nil
+	return parsePGN(string(text))
 }
 func parsePGN(text string) ([]rawGame, error) {
 	text = strings.TrimPrefix(text, "\ufeff")

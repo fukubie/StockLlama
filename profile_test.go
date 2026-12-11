@@ -601,6 +601,55 @@ func TestFetchLichessGamesHasDeadline(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestSyncLichess(t *testing.T) {
+	game := func(id, date, clock string) string {
+		return "[Event \"Synthetic\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[UTCDate \"" + date + "\"]\n[UTCTime \"" + clock + "\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0"
+	}
+	// Lichess sends newest first, so the newest game is not last in the store.
+	export := game("Newest01", "2026.10.02", "08:30:15") + "\n\n" + game("Older001", "2026.10.01", "23:59:59") + "\n"
+	var path, query string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, query = r.URL.Path, r.URL.RawQuery
+		fmt.Fprint(w, export)
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	added, e := syncLichess(context.Background(), s.Client(), s.URL+"/", dir, "Target_Name")
+	if e != nil || added != 2 {
+		t.Fatalf("first sync = %d, %v; want 2", added, e)
+	}
+	if path != "/api/games/user/Target_Name" || query != lichessQuery {
+		t.Fatalf("first sync path %q, query %q; want no since", path, query)
+	}
+	// The overlap at since comes back and nothing new is added.
+	added, e = syncLichess(context.Background(), s.Client(), s.URL, dir, "Target_Name")
+	if e != nil || added != 0 {
+		t.Fatalf("second sync = %d, %v; want 0", added, e)
+	}
+	since := time.Date(2026, 10, 2, 8, 30, 15, 0, time.UTC).UnixMilli()
+	if want := lichessQuery + fmt.Sprintf("&since=%d", since); query != want {
+		t.Fatalf("second sync query %q, want %q", query, want)
+	}
+}
+func TestSyncLichessErrors(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	if _, e := syncLichess(context.Background(), s.Client(), s.URL, dir, "bad/user"); e == nil || calls != 0 {
+		t.Fatalf("bad username = %v after %d requests; want an error and none", e, calls)
+	}
+	_, e := syncLichess(context.Background(), s.Client(), s.URL, dir, "target")
+	if e == nil || !strings.Contains(e.Error(), "no player") {
+		t.Fatalf("404 = %v; want the lichess error", e)
+	}
+	if games, _ := loadStore(dir, "lichess", "target"); len(games) != 0 {
+		t.Fatalf("failed sync stored %d games", len(games))
+	}
+}
 
 func TestPGNPercentEscapeLine(t *testing.T) {
 	text := "% exported by tool\n\n[Event \"A\"]\n[Result \"*\"]\n\n1. e4 e5 *"
