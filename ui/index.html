@@ -14,7 +14,7 @@
  <p id="engineNote" class="intro-note">Checking Stockfish </p><div class="divider"></div>
  <div class="file"><label for="importFile">Or bring your own games / saved profile</label><input id="importFile" type="file" accept=".pgn,.csv,.json"><p class="muted small" style="margin:7px 0">PGN   CSV with a pgn column   JSON games or StockLlama profile</p><button id="importButton" class="quiet" type="button">Import file</button></div>
  <div id="savedArea" hidden><div class="divider"></div><label for="saved">Saved players   available offline</label><div class="row save-row" style="margin-top:8px"><select id="saved" aria-label="Saved player"></select><button id="loadButton">Open</button><button id="removeButton" class="quiet">Remove</button></div></div>
- <div id="homeStatus" class="status" role="status" aria-live="polite"></div><progress id="progress" class="progress" max="100" value="0" hidden></progress></div>
+ <div id="homeStatus" class="status" role="status" aria-live="polite"></div><progress id="progress" class="progress" max="100" value="0" hidden></progress><button id="cancelButton" class="quiet" hidden>Cancel</button></div>
  <div class="footer">Local first  No account needed  Stockfish with an optional model</div>
 </section>
 <section id="room" hidden>
