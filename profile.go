@@ -3,7 +3,9 @@ package main
 import (
 	"container/heap"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -269,6 +271,37 @@ func parsePGN(text string) ([]rawGame, error) {
 	}
 	return games, nil
 }
+
+// gameID names a game the same way whichever source its PGN came from: the
+// Chess.com Link, the Lichess Site URL without its /white, /black, query or
+// fragment, or else a hash of the players, date and moves without comments.
+func gameID(pgn string) string {
+	tags := map[string]string{}
+	for _, m := range pgnTag.FindAllStringSubmatch(pgn, -1) {
+		tags[m[1]] = m[2]
+	}
+	if link := tags["Link"]; strings.HasPrefix(link, "https://www.chess.com/game/") {
+		return link
+	}
+	if site := tags["Site"]; strings.HasPrefix(site, "https://lichess.org/") {
+		site, _, _ = strings.Cut(site, "#")
+		site, _, _ = strings.Cut(site, "?")
+		return strings.TrimSuffix(strings.TrimSuffix(site, "/white"), "/black")
+	}
+	date := tags["UTCDate"]
+	if date == "" {
+		date = tags["Date"]
+	}
+	moves := pgnComment.ReplaceAllString(pgnTag.ReplaceAllString(pgn, ""), "")
+	// NUL never appears in a PGN, so it keeps the fields apart in the hash input.
+	sum := sha256.Sum256([]byte(strings.Join([]string{tags["White"], tags["Black"], date, strings.Join(strings.Fields(moves), "")}, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+var (
+	pgnTag     = regexp.MustCompile(`(?m)^\s*\[([A-Za-z0-9_]+)\s*"([^"]*)"\s*\]`)
+	pgnComment = regexp.MustCompile(`\{[^}]*\}`)
+)
 
 // Only real tag-pair lines such as [Event "x"] count as headers, so a wrapped
 // comment line that starts with an annotation like [%clk 0:09:58] stays movetext.
