@@ -88,9 +88,9 @@ func TestRecommendationUsesAvailableGames(t *testing.T) {
 }
 func TestCachedGamesWorkOffline(t *testing.T) {
 	a := newApp(t.TempDir())
-	path := filepath.Join(a.dir, "games", "target.json")
+	path := filepath.Join(a.dir, "games", "chesscom", "target.json")
 	atomicJSON(path, sample{[]rawGame{{PGN: demo}}, time.Now().Unix(), false})
-	games, cached, err := a.recent(context.Background(), "Target", false)
+	games, cached, err := a.recent(context.Background(), "chesscom", "Target", false)
 	if err != nil || !cached || len(games) != 1 {
 		t.Fatal(games, cached, err)
 	}
@@ -105,7 +105,7 @@ func TestPreviewImportKeepsChessComCacheClean(t *testing.T) {
 	if code != 200 {
 		t.Fatal(string(data))
 	}
-	games, cached, err := a.recent(context.Background(), "Target", true)
+	games, cached, err := a.recent(context.Background(), "chesscom", "Target", true)
 	if err != nil || !cached || len(games) != 1 || games[0].PGN != demo {
 		t.Fatal("analysis did not reuse the imported sample", games, cached, err)
 	}
@@ -124,9 +124,45 @@ func TestPreviewImportKeepsChessComCacheClean(t *testing.T) {
 	if code != 200 || !strings.Contains(string(data), `"cached":false`) || calls != 2 {
 		t.Fatal("Chess.com fetch reused the imported file", code, string(data), calls)
 	}
-	games, cached, err = a.recent(context.Background(), "Target", true)
+	games, cached, err = a.recent(context.Background(), "chesscom", "Target", true)
 	if err != nil || !cached || len(games) != 1 || games[0].PGN != "downloaded" {
 		t.Fatal("analysis did not use the downloaded sample", games, cached, err)
+	}
+}
+func TestRecentKeepsSitesApart(t *testing.T) {
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := `{"games":[{"pgn":"chesscom","end_time":1}]}`
+		switch {
+		case r.URL.Host == "lichess.org":
+			body = demo
+		case strings.HasSuffix(r.URL.Path, "/archives"):
+			body = `{"archives":["https://api.chess.com/pub/player/alex/games/2026/01"]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	}))
+	a := newApp(t.TempDir())
+	for site, pgn := range map[string]string{"chesscom": "chesscom", "lichess": demo} {
+		games, cached, err := a.recent(context.Background(), site, "Alex", false)
+		if err != nil || cached || len(games) != 1 || games[0].PGN != pgn {
+			t.Fatal(site, games, cached, err)
+		}
+		var saved sample
+		data, err := os.ReadFile(filepath.Join(a.dir, "games", site, "alex.json"))
+		if err != nil || json.Unmarshal(data, &saved) != nil || len(saved.Games) != 1 || saved.Games[0].PGN != pgn {
+			t.Fatal(site, string(data), err)
+		}
+	}
+}
+func TestRecentRejectsUnknownSite(t *testing.T) {
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request to %s", r.URL)
+		return nil, fmt.Errorf("no network")
+	}))
+	a := newApp(t.TempDir())
+	for _, site := range []string{"", "fide", "Lichess"} {
+		if _, _, err := a.recent(context.Background(), site, "alex", false); err == nil || err.Error() != "unknown site" {
+			t.Fatal(site, err)
+		}
 	}
 }
 func TestPrivatePathsAndSmallState(t *testing.T) {
@@ -249,7 +285,7 @@ func TestLearnedMoveNeedsNoEngineProcess(t *testing.T) {
 }
 func TestPreviewResponseKeys(t *testing.T) {
 	a := newApp(t.TempDir())
-	atomicJSON(filepath.Join(a.dir, "games", "target.json"), sample{[]rawGame{{PGN: demo}}, time.Now().Unix(), false})
+	atomicJSON(filepath.Join(a.dir, "games", "chesscom", "target.json"), sample{[]rawGame{{PGN: demo}}, time.Now().Unix(), false})
 	code, data := request(t, a, "POST", "/api/preview", map[string]string{"username": "Target"})
 	if code != 200 {
 		t.Fatal(code, string(data))

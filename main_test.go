@@ -235,7 +235,7 @@ func TestDeleteProfile(t *testing.T) {
 	if err := a.saveProfile(fixture(t)); err != nil {
 		t.Fatal(err)
 	}
-	games := filepath.Join(a.dir, "games", "target.json")
+	games := filepath.Join(a.dir, "games", "chesscom", "target.json")
 	if err := atomicJSON(games, sample{}); err != nil {
 		t.Fatal(err)
 	}
@@ -1002,15 +1002,20 @@ func TestNewAppPrunesStaleSamples(t *testing.T) {
 	dir := t.TempDir()
 	stale := filepath.Join(dir, "games", "stale.json")
 	fresh := filepath.Join(dir, "games", "fresh.json")
-	if err := atomicJSON(stale, sample{Fetched: time.Now().Add(-25 * time.Hour).Unix()}); err != nil {
-		t.Fatal(err)
+	staleSite := filepath.Join(dir, "games", "lichess", "stale.json")
+	for _, path := range []string{stale, staleSite} {
+		if err := atomicJSON(path, sample{Fetched: time.Now().Add(-25 * time.Hour).Unix()}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := atomicJSON(fresh, sample{Fetched: time.Now().Add(-time.Hour).Unix()}); err != nil {
 		t.Fatal(err)
 	}
 	newApp(dir)
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Fatalf("stale sample was kept: %v", err)
+	for _, path := range []string{stale, staleSite} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("stale sample %s was kept: %v", path, err)
+		}
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatalf("fresh sample was removed: %v", err)

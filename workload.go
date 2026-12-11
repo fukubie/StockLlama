@@ -21,11 +21,12 @@ type sample struct {
 // sampleTTL is how long a saved sample is reused before it is stale.
 const sampleTTL = 24 * time.Hour
 
-// pruneSamples removes saved samples in dir/games that are older than
-// sampleTTL. Files it cannot read or parse are left alone.
+// pruneSamples removes saved samples in dir/games and its site folders that
+// are older than sampleTTL. Files it cannot read or parse are left alone.
 func pruneSamples(dir string) {
 	paths, _ := filepath.Glob(filepath.Join(dir, "games", "*.json"))
-	for _, path := range paths {
+	nested, _ := filepath.Glob(filepath.Join(dir, "games", "*", "*.json"))
+	for _, path := range append(paths, nested...) {
 		var saved sample
 		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &saved) == nil && time.Since(time.Unix(saved.Fetched, 0)) >= sampleTTL {
 			_ = os.Remove(path)
@@ -33,19 +34,33 @@ func pruneSamples(dir string) {
 	}
 }
 
-// recent returns the saved sample for username when it is fresh, otherwise
-// downloads recent games from Chess.com. A sample saved from a file import is
-// reused only when allowFile is set, so imports never stand in for downloads.
-func (a *app) recent(ctx context.Context, username string, allowFile bool) ([]rawGame, bool, error) {
+// samplePath is where the recent-games sample for username on site is saved.
+func samplePath(dir, site, username string) string {
+	return filepath.Join(dir, "games", site, strings.ToLower(username)+".json")
+}
+
+// recent returns the saved sample for username on site ("chesscom" or
+// "lichess") when it is fresh, otherwise downloads recent games from that
+// site. A sample saved from a file import is reused only when allowFile is
+// set, so imports never stand in for downloads.
+func (a *app) recent(ctx context.Context, site, username string, allowFile bool) ([]rawGame, bool, error) {
+	fetch, base := fetchGames, "https://api.chess.com/pub/player"
+	switch site {
+	case "chesscom":
+	case "lichess":
+		fetch, base = fetchLichessGames, "https://lichess.org"
+	default:
+		return nil, false, fmt.Errorf("unknown site")
+	}
 	if !usernameRE.MatchString(username) {
 		return nil, false, fmt.Errorf("enter a valid username")
 	}
-	path := filepath.Join(a.dir, "games", strings.ToLower(username)+".json")
+	path := samplePath(a.dir, site, username)
 	var saved sample
 	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < sampleTTL {
 		return saved.Games, true, nil
 	}
-	games, err := fetchGames(ctx, apiClient, "https://api.chess.com/pub/player", username, 8)
+	games, err := fetch(ctx, apiClient, base, username, 8)
 	if err != nil {
 		return nil, false, err
 	}
