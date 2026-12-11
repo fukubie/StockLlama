@@ -166,11 +166,17 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 var syncFile = (*os.File).Sync
 
 func atomicJSON(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
+		return err
+	}
+	return atomicWrite(path, data)
+}
+
+// atomicWrite replaces path with data through a synced temp file and a rename,
+// so a failed write leaves the old file intact.
+func atomicWrite(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".save-*")

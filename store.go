@@ -1,0 +1,72 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// storePath names the PGN file that keeps every game of one account.
+// Site and username must match usernameRE so neither can leave dir.
+func storePath(dir, site, username string) (string, error) {
+	if !usernameRE.MatchString(site) || !usernameRE.MatchString(username) {
+		return "", fmt.Errorf("invalid site or username")
+	}
+	return filepath.Join(dir, "games", strings.ToLower(site), strings.ToLower(username)+".pgn"), nil
+}
+
+// loadStore reads an account's stored games; a missing file means no games yet.
+func loadStore(dir, site, username string) ([]rawGame, error) {
+	path, err := storePath(dir, site, username)
+	if err != nil {
+		return nil, err
+	}
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parsePGN(string(text))
+}
+
+// addToStore appends the games not stored yet, matched by gameID, and rewrites
+// the file atomically. It reports how many games were added.
+func addToStore(dir, site, username string, games []rawGame) (added int, err error) {
+	path, err := storePath(dir, site, username)
+	if err != nil {
+		return 0, err
+	}
+	stored, err := loadStore(dir, site, username)
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]bool{}
+	for _, g := range stored {
+		seen[gameID(g.PGN)] = true
+	}
+	for _, g := range games {
+		id := gameID(g.PGN)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		stored = append(stored, rawGame{PGN: strings.TrimSpace(g.PGN)})
+		added++
+	}
+	if added == 0 {
+		return 0, nil
+	}
+	pgns := make([]string, len(stored))
+	for i, g := range stored {
+		pgns[i] = g.PGN
+	}
+	if err := atomicWrite(path, []byte(strings.Join(pgns, "\n\n")+"\n")); err != nil {
+		return 0, err
+	}
+	return added, nil
+}
