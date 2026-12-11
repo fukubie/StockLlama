@@ -451,7 +451,7 @@ func TestImportSavedProfileOffline(t *testing.T) {
 	p := fixture(t)
 	data, _ := json.Marshal(p)
 	a.settings.Engine = "missing-engine"
-	if err := a.learn(context.Background(), "", 0, "saved.json", string(data)); err != nil {
+	if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(data)); err != nil {
 		t.Fatal(err)
 	}
 	if a.current.Username != "Target" {
@@ -949,7 +949,7 @@ func TestImportUsesEngineOptions(t *testing.T) {
 	t.Cleanup(func() { startEngine = old })
 	a := newApp(t.TempDir())
 	a.settings.EngineThreads, a.settings.EngineHashMB = 8, 512
-	if err := a.learn(context.Background(), "Target", 0, "games.pgn", demo); err == nil {
+	if err := a.learn(context.Background(), "chesscom", "Target", 0, "games.pgn", demo); err == nil {
 		t.Fatal("import succeeded without an engine")
 	}
 	if !slices.Equal(got, []engineOptions{{Threads: 8, HashMB: 512}}) {
