@@ -58,11 +58,11 @@ async function detectModels() {
 }
 function showProgress(j) {
  const percent = j.percent || 0, text = clean(j.message) + ' ' + percent + '%';
- $('homeStatus').textContent = text; $('settingsStatus').textContent = text; $('progress').hidden = !j.busy; $('progress').value = percent;
+ $('homeStatus').textContent = text; $('settingsStatus').textContent = text; $('progress').hidden = !j.busy; $('cancelButton').hidden = !j.busy; $('progress').value = percent;
 }
 async function waitForJob(open = true) {
  for (;;) { const j = await api('progress'); showProgress(j); if (j.error) throw Error(j.error);
-  if (!j.busy) { await refresh(); if (open && state.profile) openRoom(); return; }
+  if (!j.busy) { await refresh(); if (open && state.profile && j.message !== 'Cancelled') openRoom(); return; }
   await new Promise(r => setTimeout(r,250));
  }
 }
@@ -135,6 +135,7 @@ $('provider').onchange=()=>{showProvider();if($('provider').value==='ollama')$('
 $('settingsForm').onsubmit=e=>{e.preventDefault();action(saveSettings);};$('detect').onclick=()=>action(detectModels);
 $('browse').onclick=()=>action(async()=>{const r=await api('browse',{});if(r.folder)$('folder').value=r.folder;});
 $('startOllama').onclick=()=>action(async()=>{$('endpoint').value='http://127.0.0.1:11435';await saveSettings();const r=await api('ollama/start',{});$('modelStatus').textContent=clean(r.message);});
+$('cancelButton').onclick=()=>api('cancel',{}).catch(e=>toast(e.message,true));
 $('installEngine').onclick=()=>action(async()=>{await api('engine/install',{});await waitForJob(false);await fields();});
 $('chatForm').onsubmit=e=>{e.preventDefault();action(async()=>{const question=$('question').value.trim();if(question)chatMessage(question,true);$('question').value='';const r=await api('coach',{mode,index:drillIndex,question});chatMessage(r.text);hardware();});};
 $('moveForm').onsubmit=e=>{e.preventDefault();if($('move').value.trim())action(()=>sendMove($('move').value.trim()));};

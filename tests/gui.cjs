@@ -44,6 +44,14 @@ const path = require('node:path');
   await page.locator('#importButton').click();
   await page.locator('#samplePanel').waitFor({state:'visible'});
   assert.equal(await page.locator('#limit').inputValue(), '1');
+  // Cancel shows only while a job runs and returns to idle without an error.
+  assert.equal(await page.locator('#cancelButton').isVisible(), false);
+  await page.locator('#analyseButton').click();
+  await page.locator('#cancelButton').click();
+  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
+  await page.locator('#cancelButton').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#room').isVisible(), false);
+  assert.equal(await page.locator('#toast.error').isVisible(), false);
   await page.locator('#analyseButton').click();
   await page.locator('#room').waitFor({ state: 'visible', timeout: 120000 });
   assert.equal(await page.locator('#homeStatus').textContent(), 'Ready 100%');
