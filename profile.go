@@ -194,6 +194,33 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 	}
 	return result, nil
 }
+
+// fetchLichessGames returns a player's most recent standard games, newest first as Lichess sends them.
+func fetchLichessGames(ctx context.Context, client *http.Client, base, username string, limit int) ([]rawGame, error) {
+	if !usernameRE.MatchString(username) || limit < 1 || limit > 200 {
+		return nil, fmt.Errorf("valid username and 1–200 games required")
+	}
+	url := fmt.Sprintf("%s/api/games/user/%s?max=%d&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false", strings.TrimRight(base, "/"), username, limit)
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	body, err := getBody(ctx, client, url, "application/x-chess-pgn")
+	if err != nil {
+		return nil, fmt.Errorf("lichess request failed: %w", err)
+	}
+	defer body.Close()
+	text, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("lichess request failed: %w", err)
+	}
+	if strings.TrimSpace(string(text)) == "" {
+		return []rawGame{}, nil
+	}
+	games, err := parsePGN(string(text))
+	if err != nil {
+		return nil, err
+	}
+	return games[:min(len(games), limit)], nil
+}
 func parsePGN(text string) ([]rawGame, error) {
 	text = strings.TrimPrefix(text, "\ufeff")
 	// Split only at a new header section after movetext; comments and variations stay with their game.

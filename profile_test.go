@@ -497,6 +497,65 @@ func TestGetBodyReadsPlainText(t *testing.T) {
 		t.Fatalf("body %q, Accept %q, error %v", text, accept, e)
 	}
 }
+func TestFetchLichessGames(t *testing.T) {
+	var path, query, accept string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, query, accept = r.URL.Path, r.URL.RawQuery, r.Header.Get("Accept")
+		fmt.Fprint(w, demo+"\n\n"+demo+"\n\n"+demo+"\n")
+	}))
+	defer s.Close()
+	g, e := fetchLichessGames(context.Background(), s.Client(), s.URL+"/", "Target_Name", 2)
+	if e != nil || len(g) != 2 || g[0].PGN != demo {
+		t.Fatal(g, e)
+	}
+	wantQuery := "max=2&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false"
+	if path != "/api/games/user/Target_Name" || query != wantQuery || accept != "application/x-chess-pgn" {
+		t.Fatalf("path %q, query %q, Accept %q", path, query, accept)
+	}
+}
+func TestFetchLichessGamesEmpty(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer s.Close()
+	if g, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 5); e != nil || len(g) != 0 {
+		t.Fatal(g, e)
+	}
+}
+func TestFetchLichessGamesErrors(t *testing.T) {
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.NotFound(w, r)
+	}))
+	defer s.Close()
+	for _, tc := range []struct {
+		user string
+		n    int
+	}{{"bad/user", 1}, {"", 1}, {strings.Repeat("a", 31), 1}, {"target", 0}, {"target", 201}} {
+		if _, e := fetchLichessGames(context.Background(), s.Client(), s.URL, tc.user, tc.n); e == nil {
+			t.Fatalf("%v: expected error", tc)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("bad input sent %d requests", calls)
+	}
+	_, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 1)
+	if e == nil || !strings.Contains(e.Error(), "404") || calls != 1 {
+		t.Fatal(calls, e)
+	}
+}
+func TestFetchLichessGamesHasDeadline(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, demo) }))
+	defer s.Close()
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if d, ok := r.Context().Deadline(); !ok || time.Until(d) > 12*time.Second {
+			t.Errorf("request deadline %v, %v; want at most 12s", d, ok)
+		}
+		return s.Client().Transport.RoundTrip(r)
+	})}
+	if _, e := fetchLichessGames(context.Background(), client, s.URL, "target", 1); e != nil {
+		t.Fatal(e)
+	}
+}
 
 func TestPGNPercentEscapeLine(t *testing.T) {
 	text := "% exported by tool\n\n[Event \"A\"]\n[Result \"*\"]\n\n1. e4 e5 *"
