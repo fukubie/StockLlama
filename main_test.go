@@ -1021,3 +1021,80 @@ func TestNewAppPrunesStaleSamples(t *testing.T) {
 		t.Fatalf("fresh sample was removed: %v", err)
 	}
 }
+
+func downloadGames(t *testing.T, a *app, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8765/api/games.pgn?"+query, nil)
+	r.Header.Set("X-StockLlama", a.token)
+	w := httptest.NewRecorder()
+	a.handler().ServeHTTP(w, r)
+	return w
+}
+
+func TestDownloadStoredGames(t *testing.T) {
+	a := newApp(t.TempDir())
+	want := []rawGame{storeGame("AbCd1234"), storeGame("EfGh5678")}
+	if _, err := addToStore(a.dir, "lichess", "Target", want); err != nil {
+		t.Fatal(err)
+	}
+	w := downloadGames(t, a, "site=lichess&username=Target")
+	if w.Code != 200 {
+		t.Fatalf("status = %d %s, want 200", w.Code, w.Body)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/x-chess-pgn" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="lichess-Target.pgn"` {
+		t.Fatalf("Content-Disposition = %q", got)
+	}
+	got, err := parsePGN(w.Body.String())
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("parsePGN = %d games, %v; want %d", len(got), err, len(want))
+	}
+	for i := range want {
+		if got[i].PGN != want[i].PGN {
+			t.Fatalf("game %d PGN = %q, want %q", i, got[i].PGN, want[i].PGN)
+		}
+	}
+}
+
+func TestDownloadStoredGamesRejectsBadParameters(t *testing.T) {
+	a := newApp(t.TempDir())
+	if _, err := addToStore(a.dir, "lichess", "Target", []rawGame{storeGame("AbCd1234")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"",
+		"site=lichess",
+		"username=Target",
+		"site=&username=Target",
+		"site=lichess&username=",
+		"site=fide&username=Target",
+		"site=Lichess&username=Target",
+		"site=..&username=Target",
+		"site=lichess/..&username=Target",
+		"site=lichess%2F..&username=Target",
+		"site=lichess&username=../x",
+		"site=lichess&username=..%2F..%2Fsettings",
+		"site=lichess&username=lichess/target",
+		"site=lichess&username=..%5Ctarget",
+		"site=lichess&username=target.pgn",
+	} {
+		if w := downloadGames(t, a, query); w.Code != 400 {
+			t.Errorf("%q: status = %d %s, want 400", query, w.Code, w.Body)
+		}
+	}
+}
+
+func TestDownloadStoredGamesMissingAccount(t *testing.T) {
+	a := newApp(t.TempDir())
+	if _, err := addToStore(a.dir, "lichess", "Other", []rawGame{storeGame("AbCd1234")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"site=lichess&username=Target", "site=chesscom&username=Other"} {
+		w := downloadGames(t, a, query)
+		if w.Code != 404 || !strings.Contains(w.Body.String(), "no stored games") {
+			t.Errorf("%q: status = %d %s, want 404 with no stored games", query, w.Code, w.Body)
+		}
+	}
+}
