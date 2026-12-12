@@ -38,6 +38,26 @@ const path = require('node:path');
   await page.locator('#settingsForm button[type=submit]').click();
   await page.waitForFunction(() => document.querySelector('#apiKey').value === '');
   await page.locator('#closeSettings').click();
+  // The site picker reaches preview and learn, and changing it needs a new preview. Mocked so no site is contacted.
+  const sent = [];
+  await page.route('**/api/preview', route => { sent.push(['preview', route.request().postDataJSON()]); return route.fulfill({json:{available:2,cached:false,recommended:1}}); });
+  await page.route('**/api/learn', route => { sent.push(['learn', route.request().postDataJSON()]); return route.fulfill({json:{}}); });
+  await page.route('**/api/progress', route => route.fulfill({json:{busy:false,percent:0,message:'Cancelled'}}));
+  assert.equal(await page.locator('#site').inputValue(), 'chesscom');
+  await page.locator('#site').selectOption('lichess');
+  await page.locator('#username').fill('PracticePartner');
+  await page.locator('#learnButton').click();
+  await page.locator('#samplePanel').waitFor({state:'visible'});
+  await page.locator('#site').selectOption('chesscom');
+  await page.locator('#samplePanel').waitFor({state:'hidden'});
+  await page.locator('#site').selectOption('lichess');
+  await page.locator('#learnButton').click();
+  await page.locator('#samplePanel').waitFor({state:'visible'});
+  await page.locator('#analyseButton').click();
+  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
+  assert.deepEqual(sent, [['preview',{site:'lichess',username:'PracticePartner'}],['preview',{site:'lichess',username:'PracticePartner'}],['learn',{username:'PracticePartner',site:'lichess',limit:1}]]);
+  await page.unrouteAll();
+  await page.locator('#site').selectOption('chesscom');
   // Real offline PGN import through the file picker.
   await page.locator('#username').fill('PracticePartner');
   await page.locator('#importFile').setInputFiles('examples/demo.pgn');
@@ -107,7 +127,7 @@ const path = require('node:path');
   assert(percentages.includes(100));
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
-  console.log('GUI PASS: settings, secret redaction, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+  console.log('GUI PASS: settings, secret redaction, site picker, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } finally {
   if(page&&originalSettings)await page.evaluate(s=>fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json','X-StockLlama':document.querySelector('meta[name=session]').content},body:JSON.stringify({...s,clear_key:true})}),originalSettings).catch(()=>{});
   await browser.close();

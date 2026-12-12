@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name=session]').content;
 const clean = text => String(text).replace(/[.·:;→←↓…]/g, ' ').replace(/ +/g, ' ').trim();
-let state, profile, boardData, mode = 'play', drillIndex = 0, selected = '', busy = false, sampleUser = '', hintVersion = 0, toastTimer;
+let state, profile, boardData, mode = 'play', drillIndex = 0, selected = '', busy = false, sampleUser = '', sampleSite, hintVersion = 0, toastTimer;
 const pieces = { K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟', k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟' };
 async function api(path, data) {
  const r = await fetch('/api/' + path, { method:data === undefined ? 'GET' : 'POST', headers:{'Content-Type':'application/json','X-StockLlama':token}, body:data === undefined ? undefined : JSON.stringify(data) });
@@ -67,12 +67,12 @@ async function waitForJob(open = true) {
  }
 }
 async function preview(file) {
- const username = $('username').value.trim(), input = {username};
+ const username = $('username').value.trim(), input = file ? {username} : {site:$('site').value, username};
  $('homeStatus').textContent = 'Fetching recent games 0%'; $('progress').hidden = false; $('progress').value = 0;
  if (file) { if (file.size > 12 * 1024 * 1024) throw Error('Choose a file smaller than 12 MB'); input.filename = file.name; input.content = await file.text(); }
  const r = await api('preview',input); $('progress').hidden = true;
  if (r.profile) { await api('learn',input); await waitForJob(); return; }
- sampleUser = username; $('limit').max = r.recommended; $('limit').value = r.recommended;
+ sampleUser = username; sampleSite = input.site; $('limit').max = r.recommended; $('limit').value = r.recommended;
  $('sampleText').textContent = `${r.available} games in this sample We recommend ${r.recommended} for a quick analysis`;
  $('samplePanel').hidden = false; $('homeStatus').textContent = r.cached ? 'Using saved games No download needed' : 'Games ready';
 }
@@ -120,8 +120,8 @@ async function sendMove(move) {
 async function loadDrill() { boardData=await api('drill',{index:drillIndex});drawBoard(); }
 function chatMessage(text, user=false) { const p=document.createElement('p');p.className=user?'chat-user':'chat-reply';p.textContent=clean(text);$('chatLog').append(p);while($('chatLog').children.length>6)$('chatLog').firstChild.remove();p.scrollIntoView({block:'nearest'}); }
 $('learnForm').onsubmit=e=>{e.preventDefault();action(()=>preview());};
-$('username').oninput=()=>{$('samplePanel').hidden=true;sampleUser='';};
-$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');await api('learn',{username:sampleUser,limit});await waitForJob();});
+$('username').oninput=$('site').onchange=()=>{$('samplePanel').hidden=true;sampleUser='';};
+$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');await api('learn',{username:sampleUser,site:sampleSite,limit});await waitForJob();});
 $('importButton').onclick=()=>action(async()=>{const file=$('importFile').files[0];if(!file)throw Error('Choose a file first');await preview(file);});
 $('loadButton').onclick=()=>action(async()=>{state=await api('load',{username:$('saved').value});openRoom();});
 $('removeButton').onclick=()=>action(async()=>{const username=$('saved').value;if(!confirm('Remove '+username+' from saved players'))return;await api('delete',{username});await refresh();toast('Removed '+username);});

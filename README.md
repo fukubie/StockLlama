@@ -22,6 +22,7 @@ Set `STOCKLLAMA_ADDR` to use another local address such as `localhost:8765` or `
 
 ## Prepare for a player
 
+Pick Chess.com or Lichess as the site
 Enter a username and fetch recent games
 The app recommends up to three games based on the sample
 You can reduce that number before analysis
