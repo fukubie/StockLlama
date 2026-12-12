@@ -123,8 +123,10 @@ $('learnForm').onsubmit=e=>{e.preventDefault();action(()=>preview());};
 $('username').oninput=()=>{$('samplePanel').hidden=true;sampleUser='';};
 $('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');await api('learn',{username:sampleUser,limit});await waitForJob();});
 $('importButton').onclick=()=>action(async()=>{const file=$('importFile').files[0];if(!file)throw Error('Choose a file first');await preview(file);});
-$('loadButton').onclick=()=>action(async()=>{state=await api('load',{username:$('saved').value});openRoom();});
-$('removeButton').onclick=()=>action(async()=>{const username=$('saved').value;if(!confirm('Remove '+username+' from saved players'))return;await api('delete',{username});await refresh();toast('Removed '+username);});
+// The saved list shows Lichess players as "<username> (Lichess)"; usernames have no spaces.
+const savedPlayer=name=>{const m=/^(\S+) \(Lichess\)$/.exec(name);return m?{username:m[1],site:'lichess'}:{username:name};};
+$('loadButton').onclick=()=>action(async()=>{state=await api('load',savedPlayer($('saved').value));openRoom();});
+$('removeButton').onclick=()=>action(async()=>{const name=$('saved').value;if(!confirm('Remove '+name+' from saved players'))return;await api('delete',savedPlayer(name));await refresh();toast('Removed '+name);});
 $('back').onclick=()=>{hintVersion++;$('toggleCoach').hidden=true;$('room').hidden=true;$('home').hidden=false;refresh().catch(e=>toast(e.message,true));};
 function setCoachOpen(open){$('coachPanel').classList.toggle('closed',!open);$('toggleCoach').setAttribute('aria-expanded',String(open));if(!open)hintVersion++;}
 $('toggleCoach').onclick=()=>{const open=$('coachPanel').classList.contains('closed');setCoachOpen(open);if(open)updateHint();};

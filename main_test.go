@@ -1021,3 +1021,207 @@ func TestNewAppPrunesStaleSamples(t *testing.T) {
 		t.Fatalf("fresh sample was removed: %v", err)
 	}
 }
+
+// profileJSON returns p as JSON with its site field set to site.
+func profileJSON(t *testing.T, p *profile, site string) []byte {
+	t.Helper()
+	data, err := json.Marshal(p)
+	var fields map[string]any
+	if err == nil {
+		err = json.Unmarshal(data, &fields)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields["site"] = site
+	data, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// loadedSite loads a saved player and returns the site of the loaded profile.
+func loadedSite(t *testing.T, a *app, body map[string]string) string {
+	t.Helper()
+	if status, data := request(t, a, "POST", "/api/load", body); status != 200 {
+		t.Fatal(body, status, string(data))
+	}
+	status, data := request(t, a, "GET", "/api/export", nil)
+	var exported struct {
+		Site string `json:"site"`
+	}
+	if status != 200 || json.Unmarshal(data, &exported) != nil {
+		t.Fatal(status, string(data))
+	}
+	return exported.Site
+}
+
+func TestSameNameOnBothSitesSavesTwoPlayers(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	siteTransport(t)
+	a := newApp(t.TempDir())
+	for _, site := range []string{"chesscom", "lichess"} {
+		if code, data := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "site": site, "limit": 1}); code != 200 {
+			t.Fatal(site, code, string(data))
+		}
+		if j := waitJob(t, a); j.Error != "" {
+			t.Fatalf("%s job = %+v", site, j)
+		}
+	}
+	for path, site := range map[string]string{"target.json": "chesscom", filepath.Join("lichess", "target.json"): "lichess"} {
+		data, err := os.ReadFile(filepath.Join(a.dir, "profiles", path))
+		var saved map[string]any
+		if err != nil || json.Unmarshal(data, &saved) != nil || saved["site"] != site {
+			t.Fatal(path, err, saved["site"])
+		}
+	}
+	if got, want := a.profiles(), []string{"target", "target (Lichess)"}; !slices.Equal(got, want) {
+		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+	for _, tc := range []struct {
+		body map[string]string
+		want string
+	}{
+		{map[string]string{"username": "target"}, "chesscom"},
+		{map[string]string{"username": "Target", "site": "chesscom"}, "chesscom"},
+		{map[string]string{"username": "target", "site": "lichess"}, "lichess"},
+	} {
+		if got := loadedSite(t, a, tc.body); got != tc.want {
+			t.Fatalf("load %v gave site %q, want %q", tc.body, got, tc.want)
+		}
+	}
+}
+
+func TestImportedLichessProfileKeepsItsSite(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := a.saveProfile(fixture(t)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(profileJSON(t, fixture(t), "lichess"))); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := a.profiles(), []string{"target", "target (Lichess)"}; !slices.Equal(got, want) {
+		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+	if got := loadedSite(t, a, map[string]string{"username": "target"}); got != "" {
+		t.Fatalf("imported player site = %q, want none", got)
+	}
+}
+
+// The app imports a games file by previewing it and then learning without a
+// file name, so the player is learned from the saved sample as Chess.com.
+func TestImportedGamesFileSavedAsChessCom(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	if code, data := request(t, a, "POST", "/api/preview", map[string]any{"username": "Target", "filename": "games.pgn", "content": demo}); code != 200 {
+		t.Fatal(code, string(data))
+	}
+	if code, data := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "limit": 1}); code != 200 {
+		t.Fatal(code, string(data))
+	}
+	if j := waitJob(t, a); j.Error != "" {
+		t.Fatalf("job = %+v", j)
+	}
+	data, err := os.ReadFile(filepath.Join(a.dir, "profiles", "target.json"))
+	var saved map[string]any
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved["site"] != "chesscom" {
+		t.Fatal(err, saved["site"])
+	}
+	if got, want := a.profiles(), []string{"target"}; !slices.Equal(got, want) {
+		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+}
+
+func TestProfileSavedBeforeSitesStillLoads(t *testing.T) {
+	a := newApp(t.TempDir())
+	data, err := json.Marshal(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(`"site"`)) {
+		t.Fatal("legacy profile should have no site field")
+	}
+	if err := atomicWrite(filepath.Join(a.dir, "profiles", "target.json"), data); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := a.profiles(), []string{"target"}; !slices.Equal(got, want) {
+		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+	for _, body := range []map[string]string{{"username": "target"}, {"username": "target", "site": "chesscom"}} {
+		if got := loadedSite(t, a, body); got != "" {
+			t.Fatalf("load %v gave site %q", body, got)
+		}
+	}
+	if status, _ := request(t, a, "POST", "/api/load", map[string]string{"username": "target", "site": "lichess"}); status != 400 {
+		t.Fatal("loaded a Chess.com player as a Lichess player")
+	}
+}
+
+func TestUnknownProfileSiteRejected(t *testing.T) {
+	a := newApp(t.TempDir())
+	if err := atomicWrite(filepath.Join(a.dir, "profiles", "target.json"), profileJSON(t, fixture(t), "fide")); err != nil {
+		t.Fatal(err)
+	}
+	status, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"})
+	if status != 400 || a.current != nil {
+		t.Fatal("loaded a profile with an unknown site", status, string(data))
+	}
+	for _, site := range []string{"fide", "Lichess", "../x"} {
+		for _, endpoint := range []string{"load", "delete"} {
+			status, data := request(t, a, "POST", "/api/"+endpoint, map[string]string{"username": "target", "site": site})
+			if status != 400 || !strings.Contains(string(data), "unknown site") {
+				t.Fatal(endpoint, site, status, string(data))
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(a.dir, "profiles", "target.json")); err != nil {
+		t.Fatal("delete with an unknown site removed a file", err)
+	}
+	if _, _, err := importData("saved.json", profileJSON(t, fixture(t), "fide")); err == nil {
+		t.Fatal("imported a profile with an unknown site")
+	}
+}
+
+func TestDeleteKeepsSameNameOnOtherSite(t *testing.T) {
+	a := newApp(t.TempDir())
+	for _, site := range []string{"chesscom", "lichess"} {
+		if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(profileJSON(t, fixture(t), site))); err != nil {
+			t.Fatal(err)
+		}
+		if err := atomicJSON(samplePath(a.dir, site, "target"), sample{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chesscomSample, lichessSample := samplePath(a.dir, "chesscom", "target"), samplePath(a.dir, "lichess", "target")
+	if got := loadedSite(t, a, map[string]string{"username": "target"}); got != "chesscom" {
+		t.Fatal(got)
+	}
+	status, data := request(t, a, "POST", "/api/delete", map[string]string{"username": "Target", "site": "lichess"})
+	if status != 200 || a.current == nil {
+		t.Fatal("deleting the Lichess player closed the Chess.com player", status, string(data))
+	}
+	if got, want := a.profiles(), []string{"target"}; !slices.Equal(got, want) {
+		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(lichessSample); !os.IsNotExist(err) {
+		t.Fatal("Lichess games file not removed")
+	}
+	if _, err := os.Stat(chesscomSample); err != nil {
+		t.Fatal("Chess.com games file removed with the Lichess player", err)
+	}
+	if status, _ = request(t, a, "POST", "/api/delete", map[string]string{"username": "target", "site": "lichess"}); status != 404 {
+		t.Fatal(status)
+	}
+	status, data = request(t, a, "POST", "/api/delete", map[string]string{"username": "target"})
+	if status != 200 || a.current != nil || len(a.profiles()) != 0 {
+		t.Fatal(status, string(data))
+	}
+	if _, err := os.Stat(chesscomSample); !os.IsNotExist(err) {
+		t.Fatal("Chess.com games file not removed")
+	}
+}

@@ -40,6 +40,7 @@ type puzzle struct {
 type profile struct {
 	Version  int                       `json:"version"`
 	Username string                    `json:"username"`
+	Site     string                    `json:"site,omitempty"` // "chesscom" or "lichess"; empty in older saves and when /api/learn gets a games file directly
 	Games    int                       `json:"games"`
 	Skipped  int                       `json:"skipped"`
 	Moves    map[string]map[string]int `json:"moves"`
@@ -479,9 +480,17 @@ func importData(name string, data []byte) ([]rawGame, *profile, error) {
 	}
 	return nil, nil, fmt.Errorf("choose a PGN, CSV, or JSON file")
 }
+
+// validProfileSite reports whether a saved player can come from site.
+func validProfileSite(site string) bool {
+	return site == "" || site == "chesscom" || site == "lichess"
+}
 func validateProfile(p *profile) error {
 	if p.Version != 1 || !usernameRE.MatchString(p.Username) || p.Games < 1 || p.Moves == nil || p.Openings == nil || p.Record == nil || p.Analysed < 0 || p.Loss < 0 {
 		return fmt.Errorf("invalid or unsupported player profile")
+	}
+	if !validProfileSite(p.Site) {
+		return fmt.Errorf("unknown site in player profile")
 	}
 	if len(p.Puzzles) > maxPuzzles {
 		return fmt.Errorf("profile has more than %d drills", maxPuzzles)
