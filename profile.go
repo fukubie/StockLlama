@@ -91,9 +91,11 @@ type statusError int
 
 func (e statusError) Error() string { return fmt.Sprintf("server returned %d", int(e)) }
 
-// getBody retries one 429 and returns source-neutral errors; callers add wording for the site they called.
+// getBody returns source-neutral errors; callers add wording for the site they called.
+// With retry, one 429 is retried after the wait the server asks for, capped at 5
+// seconds. Lichess asks clients to wait a full minute, so its callers pass false.
 // The returned body is capped at 32 MiB and must be closed.
-func getBody(ctx context.Context, client *http.Client, url, accept string) (io.ReadCloser, error) {
+func getBody(ctx context.Context, client *http.Client, url, accept string, retry bool) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
@@ -101,7 +103,7 @@ func getBody(ctx context.Context, client *http.Client, url, accept string) (io.R
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", accept)
 	res, err := client.Do(req)
-	if err == nil && res.StatusCode == http.StatusTooManyRequests {
+	if retry && err == nil && res.StatusCode == http.StatusTooManyRequests {
 		res.Body.Close()
 		wait := time.Second
 		if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s >= 0 {
@@ -127,7 +129,7 @@ func getBody(ctx context.Context, client *http.Client, url, accept string) (io.R
 	}{io.LimitReader(res.Body, 32<<20), res.Body}, nil
 }
 func getJSON(ctx context.Context, client *http.Client, url string, target any) error {
-	body, err := getBody(ctx, client, url, "application/json")
+	body, err := getBody(ctx, client, url, "application/json", true)
 	if err != nil {
 		return err
 	}
@@ -322,7 +324,7 @@ func syncLichess(ctx context.Context, client *http.Client, base, dir, username s
 func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout time.Duration) ([]rawGame, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	body, err := getBody(ctx, client, url, "application/x-chess-pgn")
+	body, err := getBody(ctx, client, url, "application/x-chess-pgn", false)
 	if err != nil {
 		return nil, lichessError(err)
 	}

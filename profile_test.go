@@ -488,7 +488,7 @@ func TestGetBodyReadsPlainText(t *testing.T) {
 		fmt.Fprint(w, demo)
 	}))
 	defer s.Close()
-	body, e := getBody(context.Background(), s.Client(), s.URL, "application/x-chess-pgn")
+	body, e := getBody(context.Background(), s.Client(), s.URL, "application/x-chess-pgn", true)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -588,6 +588,40 @@ func TestFetchLichessGamesStatusMessages(t *testing.T) {
 		}
 	}
 }
+func TestFetchLichessGamesDoesNotRetryRateLimit(t *testing.T) {
+	requests := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer s.Close()
+	_, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 1)
+	if e == nil || e.Error() != "lichess.org is rate limiting requests; wait a minute and try again" {
+		t.Fatalf("error = %v, want the wait-a-minute message", e)
+	}
+	if requests != 1 {
+		t.Fatalf("Lichess got %d requests, want 1: a 429 is not retried", requests)
+	}
+}
+
+func TestSyncLichessDoesNotRetryRateLimit(t *testing.T) {
+	requests := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer s.Close()
+	_, e := syncLichess(context.Background(), s.Client(), s.URL, t.TempDir(), "target")
+	if e == nil || !strings.Contains(e.Error(), "rate limiting") {
+		t.Fatalf("error = %v, want the rate-limiting message", e)
+	}
+	if requests != 1 {
+		t.Fatalf("Lichess got %d requests during a sync, want 1", requests)
+	}
+}
+
 func TestFetchLichessGamesHasDeadline(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, demo) }))
 	defer s.Close()
