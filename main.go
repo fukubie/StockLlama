@@ -729,6 +729,31 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+a.current.Username+`.json"`)
 		writeJSON(w, a.current)
 	})
+	// games.pgn returns every stored game of one account as a PGN file.
+	mux.HandleFunc("GET /api/games.pgn", func(w http.ResponseWriter, r *http.Request) {
+		site, username := r.URL.Query().Get("site"), r.URL.Query().Get("username")
+		if site != "chesscom" && site != "lichess" {
+			fail(w, fmt.Errorf("unknown site"))
+			return
+		}
+		path, err := storePath(a.dir, site, username)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			http.Error(w, "no stored games for this account", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			http.Error(w, "cannot read stored games", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-chess-pgn")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+site+"-"+username+`.pgn"`)
+		w.Write(data)
+	})
 	mux.HandleFunc("POST /api/coach", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Mode     string `json:"mode"`
