@@ -725,3 +725,19 @@ func TestGameID(t *testing.T) {
 		t.Errorf("got %d distinct IDs, want 5", len(byID))
 	}
 }
+func TestProfileSite(t *testing.T) {
+	for _, tc := range []struct {
+		site string
+		ok   bool
+	}{{"", true}, {"chesscom", true}, {"lichess", true}, {"fide", false}, {"Lichess", false}, {"lichess/../x", false}} {
+		t.Run(tc.site, func(t *testing.T) {
+			var p profile
+			if err := json.Unmarshal(profileJSON(t, fixture(t), tc.site), &p); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateProfile(&p); (err == nil) != tc.ok {
+				t.Fatalf("site %q: err = %v", tc.site, err)
+			}
+		})
+	}
+}
