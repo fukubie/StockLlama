@@ -309,7 +309,7 @@ func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 	}()
 	return nil
 }
-func (a *app) learn(ctx context.Context, username string, limit int, filename, content string) error {
+func (a *app) learn(ctx context.Context, site, username string, limit int, filename, content string) error {
 	a.mu.Lock()
 	s := a.settings
 	a.mu.Unlock()
@@ -321,7 +321,7 @@ func (a *app) learn(ctx context.Context, username string, limit int, filename, c
 	if filename != "" {
 		games, p, err = importData(filename, []byte(content))
 	} else {
-		games, _, err = a.recent(ctx, username, true)
+		games, _, err = a.recent(ctx, site, username, true)
 		if err == nil {
 			if limit == 0 {
 				limit = recommendedGames(games)
@@ -400,12 +400,16 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/preview", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
+			Site     string `json:"site"`
 			Filename string `json:"filename"`
 			Content  string `json:"content"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			fail(w, err)
 			return
+		}
+		if in.Site == "" {
+			in.Site = "chesscom"
 		}
 		var games []rawGame
 		var err error
@@ -423,10 +427,10 @@ func (a *app) handler() http.Handler {
 					return
 				}
 				games = games[:min(8, len(games))]
-				err = atomicJSON(filepath.Join(a.dir, "games", strings.ToLower(in.Username)+".json"), sample{games, time.Now().Unix(), true})
+				err = atomicJSON(samplePath(a.dir, "chesscom", in.Username), sample{games, time.Now().Unix(), true})
 			}
 		} else {
-			games, cached, err = a.recent(r.Context(), in.Username, false)
+			games, cached, err = a.recent(r.Context(), in.Site, in.Username, false)
 		}
 		if err != nil {
 			fail(w, err)
@@ -607,6 +611,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/learn", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
+			Site     string `json:"site"`
 			Limit    int    `json:"limit"`
 			Filename string `json:"filename"`
 			Content  string `json:"content"`
@@ -615,6 +620,9 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
+		if in.Site == "" {
+			in.Site = "chesscom"
+		}
 		if in.Filename == "" && (!usernameRE.MatchString(in.Username) || in.Limit < 0 || in.Limit > 200) {
 			fail(w, fmt.Errorf("enter a valid username and 1–200 games"))
 			return
@@ -622,7 +630,7 @@ func (a *app) handler() http.Handler {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		err := a.begin("Fetching games…", func(ctx context.Context) error {
-			return a.learn(ctx, in.Username, in.Limit, in.Filename, in.Content)
+			return a.learn(ctx, in.Site, in.Username, in.Limit, in.Filename, in.Content)
 		})
 		if err != nil {
 			fail(w, err)
@@ -700,9 +708,11 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
-		if err = os.Remove(filepath.Join(a.dir, "games", name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			fail(w, err)
-			return
+		for _, site := range []string{"", "chesscom", "lichess"} {
+			if err = os.Remove(filepath.Join(a.dir, "games", site, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				fail(w, err)
+				return
+			}
 		}
 		if a.current != nil && strings.EqualFold(a.current.Username, in.Username) {
 			a.current = nil
