@@ -147,6 +147,22 @@ func chessComError(err error) error {
 	}
 	return err
 }
+func lichessError(err error) error {
+	var status statusError
+	if errors.As(err, &status) {
+		switch status {
+		case http.StatusTooManyRequests:
+			return errors.New("lichess.org is rate limiting requests; wait a minute and try again")
+		case http.StatusNotFound:
+			return errors.New("lichess.org has no player with that name")
+		}
+		return fmt.Errorf("lichess.org returned %d; try again later", int(status))
+	}
+	if errors.Is(err, errRequest) && !errors.Is(err, context.Canceled) {
+		return errors.New("cannot reach lichess.org; check internet or import a file")
+	}
+	return err
+}
 func fetchGames(ctx context.Context, client *http.Client, base, username string, limit int) ([]rawGame, error) {
 	if !usernameRE.MatchString(username) || limit < 1 || limit > 200 {
 		return nil, fmt.Errorf("valid username and 1–200 games required")
@@ -260,7 +276,7 @@ func fetchLichessGames(ctx context.Context, client *http.Client, base, username 
 	defer cancel()
 	body, err := getBody(ctx, client, url, "application/x-chess-pgn")
 	if err != nil {
-		return nil, fmt.Errorf("lichess request failed: %w", err)
+		return nil, lichessError(err)
 	}
 	defer body.Close()
 	text, err := io.ReadAll(body)
