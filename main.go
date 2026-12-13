@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -46,6 +47,8 @@ type job struct {
 	Message string `json:"message"`
 	Error   string `json:"error"`
 	Percent int    `json:"percent"`
+	// result, when a job sets it, replaces "Ready" as the finished message.
+	result string
 }
 type app struct {
 	ctx            context.Context
@@ -322,7 +325,7 @@ func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 			a.job.Error = err.Error()
 			a.job.Message = "Task failed"
 		} else {
-			a.job.Message = "Ready"
+			a.job.Message = cmp.Or(a.job.result, "Ready")
 			a.job.Percent = 100
 		}
 	}()
@@ -653,6 +656,50 @@ func (a *app) handler() http.Handler {
 		defer a.mu.Unlock()
 		err := a.begin("Fetching games…", func(ctx context.Context) error {
 			return a.learn(ctx, in.Site, in.Username, in.Limit, in.Filename, in.Content)
+		})
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]bool{"started": true})
+	})
+	mux.HandleFunc("POST /api/sync", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Site     string `json:"site"`
+			Username string `json:"username"`
+		}
+		if err := decode(w, r, &in); err != nil {
+			fail(w, err)
+			return
+		}
+		syncSite, base := syncChessCom, "https://api.chess.com/pub/player"
+		switch in.Site {
+		case "chesscom":
+		case "lichess":
+			syncSite, base = syncLichess, "https://lichess.org"
+		default:
+			fail(w, fmt.Errorf("unknown site"))
+			return
+		}
+		if !usernameRE.MatchString(in.Username) {
+			fail(w, fmt.Errorf("enter a valid username"))
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		err := a.begin("Syncing games…", func(ctx context.Context) error {
+			added, err := syncSite(ctx, apiClient, base, a.dir, in.Username)
+			if err != nil {
+				return err
+			}
+			stored, err := loadStore(a.dir, in.Site, in.Username)
+			if err != nil {
+				return err
+			}
+			a.mu.Lock()
+			a.job.result = fmt.Sprintf("Added %d games (%d stored)", added, len(stored))
+			a.mu.Unlock()
+			return nil
 		})
 		if err != nil {
 			fail(w, err)

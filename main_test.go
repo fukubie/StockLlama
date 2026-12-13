@@ -1302,3 +1302,58 @@ func TestDownloadStoredGamesMissingAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncEndpoint(t *testing.T) {
+	game := func(id string) string {
+		return "[Event \"Synthetic\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[UTCDate \"2026.10.01\"]\n[UTCTime \"12:00:00\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0"
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, game("Synced01")+"\n\n"+game("Synced02")+"\n")
+	}))
+	defer server.Close()
+	// Send the requests meant for lichess.org to the fake site.
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(server.URL, "http://")
+		return http.DefaultTransport.RoundTrip(r)
+	}))
+	a := newApp(t.TempDir())
+	if _, err := addToStore(a.dir, "lichess", "target", []rawGame{{PGN: game("Stored01")}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := request(t, a, "POST", "/api/sync", map[string]string{"site": "lichess", "username": "target"}); code != 200 {
+		t.Fatal(code, string(body))
+	}
+	waitJob(t, a)
+	_, body := request(t, a, "GET", "/api/state", nil)
+	var state stateResponse
+	if err := json.Unmarshal(body, &state); err != nil {
+		t.Fatal(err)
+	}
+	if j := state.Job; j.Busy || j.Error != "" || j.Message != "Added 2 games (3 stored)" {
+		t.Fatalf("job after sync = %+v", j)
+	}
+}
+
+func TestSyncEndpointRejectsBadInput(t *testing.T) {
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request to %s", r.URL)
+		return nil, fmt.Errorf("offline")
+	}))
+	a := newApp(t.TempDir())
+	for _, in := range []map[string]string{
+		{"site": "", "username": "target"},
+		{"site": "fics", "username": "target"},
+		{"site": "lichess", "username": ""},
+		{"site": "chesscom", "username": "bad/user"},
+	} {
+		if code, _ := request(t, a, "POST", "/api/sync", in); code != 400 {
+			t.Fatalf("sync %v returned %d; want 400", in, code)
+		}
+		a.mu.Lock()
+		j := a.job
+		a.mu.Unlock()
+		if j.Busy || j.Message != "" {
+			t.Fatalf("sync %v started a job: %+v", in, j)
+		}
+	}
+}
