@@ -38,6 +38,28 @@ const path = require('node:path');
   await page.locator('#settingsForm button[type=submit]').click();
   await page.waitForFunction(() => document.querySelector('#apiKey').value === '');
   await page.locator('#closeSettings').click();
+  // Sync all games sends the selected account, waits for the job and shows its result. Mocked so no site is contacted.
+  let syncBody, releaseSync; const syncHeld = new Promise(r => releaseSync = r);
+  await page.route('**/api/sync', route => { syncBody = route.request().postDataJSON(); return route.fulfill({json:{started:true}}); });
+  await page.route('**/api/progress', async route => { await syncHeld; return route.fulfill({json:{busy:false,percent:100,message:'Added 3 games (5 stored)'}}); });
+  await page.locator('#site').selectOption('lichess');
+  await page.locator('#username').fill('SyncPartner');
+  await page.locator('#syncButton').click();
+  await page.waitForFunction(() => document.querySelector('#syncButton').disabled && document.querySelector('#learnButton').disabled);
+  releaseSync();
+  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent === 'Added 3 games (5 stored)');
+  assert.deepEqual(syncBody, {site:'lichess',username:'SyncPartner'});
+  assert.equal(await page.locator('#syncButton').isEnabled(), true);
+  // Download games saves the stored PGN of the selected account.
+  let pgnRequest;
+  await page.route('**/api/games.pgn?*', route => { pgnRequest = route.request(); return route.fulfill({body:'[Event "Sync"]\n\n1. e4 *\n',contentType:'application/x-chess-pgn'}); });
+  const [pgnDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#downloadGames').click()]);
+  assert.equal(pgnDownload.suggestedFilename(), 'lichess-SyncPartner.pgn');
+  assert.equal(new URL(pgnRequest.url()).search, '?site=lichess&username=SyncPartner');
+  assert.equal(pgnRequest.headers()['x-stockllama'], await page.locator('meta[name=session]').getAttribute('content'));
+  assert(fs.readFileSync(await pgnDownload.path(), 'utf8').startsWith('[Event "Sync"]'));
+  await page.unrouteAll();
+  await page.locator('#site').selectOption('chesscom');
   // The site picker reaches preview and learn, and changing it needs a new preview. Mocked so no site is contacted.
   const sent = [];
   await page.route('**/api/preview', route => { sent.push(['preview', route.request().postDataJSON()]); return route.fulfill({json:{available:2,cached:false,recommended:1}}); });
@@ -127,7 +149,7 @@ const path = require('node:path');
   assert(percentages.includes(100));
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
-  console.log('GUI PASS: settings, secret redaction, site picker, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } finally {
   if(page&&originalSettings)await page.evaluate(s=>fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json','X-StockLlama':document.querySelector('meta[name=session]').content},body:JSON.stringify({...s,clear_key:true})}),originalSettings).catch(()=>{});
   await browser.close();

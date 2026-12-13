@@ -13,9 +13,9 @@ async function api(path, data) {
 function toast(text, error = false) { clearTimeout(toastTimer); $('toast').textContent = clean(text); $('toast').classList.toggle('error',error); $('toast').hidden = false; toastTimer = setTimeout(() => $('toast').hidden = true, 6000); }
 async function action(fn) {
  if (busy) return; busy = true; document.body.setAttribute('aria-busy','true');
- for (const id of ['learnButton','importButton','analyseButton','moveButton','coachButton']) $(id).disabled = true;
+ for (const id of ['learnButton','importButton','analyseButton','moveButton','coachButton','syncButton','downloadGames']) $(id).disabled = true;
  try { await fn(); } catch(e) { toast(e.message,true); }
- finally { busy = false; document.body.removeAttribute('aria-busy'); for (const id of ['learnButton','importButton','analyseButton','moveButton','coachButton']) $(id).disabled = false; }
+ finally { busy = false; document.body.removeAttribute('aria-busy'); for (const id of ['learnButton','importButton','analyseButton','moveButton','coachButton','syncButton','downloadGames']) $(id).disabled = false; }
 }
 async function refresh() {
  state = await api('state');
@@ -62,7 +62,7 @@ function showProgress(j) {
 }
 async function waitForJob(open = true) {
  for (;;) { const j = await api('progress'); showProgress(j); if (j.error) throw Error(j.error);
-  if (!j.busy) { await refresh(); if (open && state.profile && j.message !== 'Cancelled') openRoom(); return; }
+  if (!j.busy) { await refresh(); if (open && state.profile && j.message !== 'Cancelled') openRoom(); return j; }
   await new Promise(r => setTimeout(r,250));
  }
 }
@@ -139,6 +139,8 @@ $('browse').onclick=()=>action(async()=>{const r=await api('browse',{});if(r.fol
 $('startOllama').onclick=()=>action(async()=>{$('endpoint').value='http://127.0.0.1:11435';await saveSettings();const r=await api('ollama/start',{});$('modelStatus').textContent=clean(r.message);});
 $('cancelButton').onclick=()=>api('cancel',{}).catch(e=>toast(e.message,true));
 $('installEngine').onclick=()=>action(async()=>{await api('engine/install',{});await waitForJob(false);await fields();});
+$('syncButton').onclick=()=>action(async()=>{await api('sync',{site:$('site').value,username:$('username').value.trim()});const j=await waitForJob(false);$('homeStatus').textContent=clean(j.message);});
+$('downloadGames').onclick=()=>action(async()=>{const site=$('site').value,username=$('username').value.trim();const r=await fetch('/api/games.pgn?'+new URLSearchParams({site,username}),{headers:{'X-StockLlama':token}});if(!r.ok)throw Error(r.status===404?'No stored games for this account':r.status===400?'Enter a valid username':'Download failed');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=site+'-'+username+'.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 $('chatForm').onsubmit=e=>{e.preventDefault();action(async()=>{const question=$('question').value.trim();if(question)chatMessage(question,true);$('question').value='';const r=await api('coach',{mode,index:drillIndex,question});chatMessage(r.text);hardware();});};
 $('moveForm').onsubmit=e=>{e.preventDefault();if($('move').value.trim())action(()=>sendMove($('move').value.trim()));};
 $('newGame').onclick=()=>action(async()=>{boardData=await api('play',{reset:true,color:$('color').value});drawBoard();});
