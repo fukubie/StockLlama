@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -69,4 +70,43 @@ func addToStore(dir, site, username string, games []rawGame) (added int, err err
 		return 0, err
 	}
 	return added, nil
+}
+
+// storedGames merges the stored games of accounts, newest first, keeping one
+// copy of a game stored under more than one account. Each game remembers the
+// account it came from so the player's side is found by that account's name.
+func storedGames(dir string, accounts []account) ([]rawGame, error) {
+	type dated struct {
+		game rawGame
+		when string
+	}
+	seen := map[string]bool{}
+	var all []dated
+	for _, ac := range accounts {
+		stored, err := loadStore(dir, ac.Site, ac.Username)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range stored {
+			if id := gameID(g.PGN); !seen[id] {
+				seen[id] = true
+				tags := map[string]string{}
+				for _, m := range pgnTag.FindAllStringSubmatch(g.PGN, -1) {
+					tags[m[1]] = m[2]
+				}
+				g.Player = ac.Username
+				// UTCDate and UTCTime have fixed widths, so their text sorts by time.
+				all = append(all, dated{g, tags["UTCDate"] + " " + tags["UTCTime"]})
+			}
+		}
+	}
+	if len(all) == 0 {
+		return nil, fmt.Errorf("no stored games for these accounts; sync them first")
+	}
+	slices.SortStableFunc(all, func(x, y dated) int { return strings.Compare(y.when, x.when) })
+	games := make([]rawGame, len(all))
+	for i, d := range all {
+		games[i] = d.game
+	}
+	return games, nil
 }

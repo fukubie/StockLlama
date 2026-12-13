@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"container/heap"
 	"context"
 	"crypto/sha256"
@@ -40,7 +41,8 @@ type puzzle struct {
 type profile struct {
 	Version  int                       `json:"version"`
 	Username string                    `json:"username"`
-	Site     string                    `json:"site,omitempty"` // "chesscom" or "lichess"; empty in older saves and when /api/learn gets a games file directly
+	Site     string                    `json:"site,omitempty"`     // "chesscom" or "lichess"; empty in older saves and when /api/learn gets a games file directly
+	Accounts []account                 `json:"accounts,omitempty"` // the linked accounts a profile was learned from, so it can be learned again
 	Games    int                       `json:"games"`
 	Skipped  int                       `json:"skipped"`
 	Moves    map[string]map[string]int `json:"moves"`
@@ -54,6 +56,14 @@ type rawGame struct {
 	PGN   string `json:"pgn"`
 	Rules string `json:"rules"`
 	End   int64  `json:"end_time"`
+	// Player is the account name to find in White or Black; empty means the profile's username.
+	Player string `json:"-"`
+}
+
+// account is one linked player on Chess.com or Lichess.
+type account struct {
+	Site     string `json:"site"`
+	Username string `json:"username"`
 }
 
 type recentHeap []rawGame
@@ -487,12 +497,28 @@ func importData(name string, data []byte) ([]rawGame, *profile, error) {
 func validProfileSite(site string) bool {
 	return site == "" || site == "chesscom" || site == "lichess"
 }
+
+// validAccounts reports whether accounts names one or two players on a known site.
+func validAccounts(accounts []account) bool {
+	if len(accounts) == 0 || len(accounts) > 2 {
+		return false
+	}
+	for _, ac := range accounts {
+		if ac.Site == "" || !validProfileSite(ac.Site) || !usernameRE.MatchString(ac.Username) {
+			return false
+		}
+	}
+	return true
+}
 func validateProfile(p *profile) error {
 	if p.Version != 1 || !usernameRE.MatchString(p.Username) || p.Games < 1 || p.Moves == nil || p.Openings == nil || p.Record == nil || p.Analysed < 0 || p.Loss < 0 {
 		return fmt.Errorf("invalid or unsupported player profile")
 	}
 	if !validProfileSite(p.Site) {
 		return fmt.Errorf("unknown site in player profile")
+	}
+	if p.Accounts != nil && !validAccounts(p.Accounts) {
+		return fmt.Errorf("invalid linked accounts in player profile")
 	}
 	if len(p.Puzzles) > maxPuzzles {
 		return fmt.Errorf("profile has more than %d drills", maxPuzzles)
@@ -539,9 +565,10 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		}
 		g := chess.NewGame(option)
 		parsed[i] = g
+		player := cmp.Or(raw.Player, username)
 		target := chess.NoColor
 		for _, tag := range g.TagPairs() {
-			if strings.EqualFold(tag.Value, username) {
+			if strings.EqualFold(tag.Value, player) {
 				if tag.Key == "White" {
 					target = chess.White
 				}
@@ -591,10 +618,11 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Skipped++
 			continue
 		}
+		player := cmp.Or(raw.Player, username)
 		color := chess.NoColor
-		if strings.EqualFold(tags["White"], username) {
+		if strings.EqualFold(tags["White"], player) {
 			color = chess.White
-		} else if strings.EqualFold(tags["Black"], username) {
+		} else if strings.EqualFold(tags["Black"], player) {
 			color = chess.Black
 		}
 		if color == chess.NoColor || len(game.Moves()) == 0 {

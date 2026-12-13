@@ -451,7 +451,7 @@ func TestImportSavedProfileOffline(t *testing.T) {
 	p := fixture(t)
 	data, _ := json.Marshal(p)
 	a.settings.Engine = "missing-engine"
-	if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(data)); err != nil {
+	if err := a.learn(context.Background(), "chesscom", "", nil, 0, "saved.json", string(data)); err != nil {
 		t.Fatal(err)
 	}
 	if a.current.Username != "Target" {
@@ -949,7 +949,7 @@ func TestImportUsesEngineOptions(t *testing.T) {
 	t.Cleanup(func() { startEngine = old })
 	a := newApp(t.TempDir())
 	a.settings.EngineThreads, a.settings.EngineHashMB = 8, 512
-	if err := a.learn(context.Background(), "chesscom", "Target", 0, "games.pgn", demo); err == nil {
+	if err := a.learn(context.Background(), "chesscom", "Target", nil, 0, "games.pgn", demo); err == nil {
 		t.Fatal("import succeeded without an engine")
 	}
 	if !slices.Equal(got, []engineOptions{{Threads: 8, HashMB: 512}}) {
@@ -1100,7 +1100,7 @@ func TestImportedLichessProfileKeepsItsSite(t *testing.T) {
 	if err := a.saveProfile(fixture(t)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(profileJSON(t, fixture(t), "lichess"))); err != nil {
+	if err := a.learn(context.Background(), "chesscom", "", nil, 0, "saved.json", string(profileJSON(t, fixture(t), "lichess"))); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := a.profiles(), []string{"target", "target (Lichess)"}; !slices.Equal(got, want) {
@@ -1129,11 +1129,75 @@ func TestImportedGamesFileSavedAsChessCom(t *testing.T) {
 	}
 	data, err := os.ReadFile(filepath.Join(a.dir, "profiles", "target.json"))
 	var saved map[string]any
-	if err != nil || json.Unmarshal(data, &saved) != nil || saved["site"] != "chesscom" {
-		t.Fatal(err, saved["site"])
+	if err != nil || json.Unmarshal(data, &saved) != nil || saved["site"] != "chesscom" || saved["accounts"] != nil {
+		t.Fatal(err, saved["site"], saved["accounts"])
 	}
 	if got, want := a.profiles(), []string{"target"}; !slices.Equal(got, want) {
 		t.Fatalf("profiles = %q, want %q", got, want)
+	}
+}
+
+// linkedGame is a synthetic game with the given extra tags and players.
+func linkedGame(tags, white, black, date string) rawGame {
+	return rawGame{PGN: tags + "[White \"" + white + "\"]\n[Black \"" + black + "\"]\n[UTCDate \"" + date + "\"]\n[UTCTime \"12:00:00\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0"}
+}
+
+func TestLearnFromLinkedAccounts(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	// A file game has no URL, so it is stored under both accounts with the same ID.
+	shared := linkedGame("", "Alpha", "Beta", "2026.10.03")
+	chesscom := []rawGame{linkedGame("[Link \"https://www.chess.com/game/live/1\"]\n", "Alpha", "Someone", "2026.10.01"), shared}
+	lichess := []rawGame{linkedGame("[Site \"https://lichess.org/AbCd1234\"]\n", "Other", "Beta", "2026.10.02"), shared}
+	if _, err := addToStore(a.dir, "chesscom", "Alpha", chesscom); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := addToStore(a.dir, "lichess", "Beta", lichess); err != nil {
+		t.Fatal(err)
+	}
+	accounts := []map[string]string{{"site": "chesscom", "username": "Alpha"}, {"site": "lichess", "username": "Beta"}}
+	if code, data := request(t, a, "POST", "/api/learn", map[string]any{"accounts": accounts, "limit": 200}); code != 200 {
+		t.Fatal(code, string(data))
+	}
+	if j := waitJob(t, a); j.Error != "" {
+		t.Fatalf("job = %+v", j)
+	}
+	data, err := os.ReadFile(filepath.Join(a.dir, "profiles", "alpha.json"))
+	var saved profile
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		t.Fatal(err, string(data))
+	}
+	want := []account{{"chesscom", "Alpha"}, {"lichess", "Beta"}}
+	if saved.Games != 3 || saved.Skipped != 0 || saved.Username != "Alpha" || saved.Site != "chesscom" || !slices.Equal(saved.Accounts, want) {
+		t.Fatalf("saved = %d games, %d skipped, %q on %q, accounts %v; want 3 games of Alpha on chesscom from %v", saved.Games, saved.Skipped, saved.Username, saved.Site, saved.Accounts, want)
+	}
+	// Beta lost the Lichess game as Black; the shared game counts once, for Alpha.
+	if saved.Record["white_win"] != 2 || saved.Record["black_loss"] != 1 {
+		t.Fatalf("record = %v, want 2 white wins and 1 black loss", saved.Record)
+	}
+}
+
+func TestLearnRejectsInvalidAccounts(t *testing.T) {
+	a := newApp(t.TempDir())
+	ok := map[string]string{"site": "lichess", "username": "Beta"}
+	for name, body := range map[string]map[string]any{
+		"empty":          {"accounts": []any{}},
+		"three":          {"accounts": []any{ok, ok, ok}},
+		"no site":        {"accounts": []any{map[string]string{"username": "Beta"}}},
+		"unknown site":   {"accounts": []any{map[string]string{"site": "fide", "username": "Beta"}}},
+		"bad username":   {"accounts": []any{map[string]string{"site": "lichess", "username": "../x"}}},
+		"not a list":     {"accounts": "Beta"},
+		"with file":      {"accounts": []any{ok}, "filename": "games.pgn", "content": demo},
+		"too many games": {"accounts": []any{ok}, "limit": 201},
+	} {
+		if code, data := request(t, a, "POST", "/api/learn", body); code == 200 {
+			t.Fatalf("%s: status %d %s, want an error", name, code, data)
+		}
+	}
+	if a.job.Busy {
+		t.Fatal("an invalid request started a job")
 	}
 }
 
@@ -1190,7 +1254,7 @@ func TestUnknownProfileSiteRejected(t *testing.T) {
 func TestDeleteKeepsSameNameOnOtherSite(t *testing.T) {
 	a := newApp(t.TempDir())
 	for _, site := range []string{"chesscom", "lichess"} {
-		if err := a.learn(context.Background(), "chesscom", "", 0, "saved.json", string(profileJSON(t, fixture(t), site))); err != nil {
+		if err := a.learn(context.Background(), "chesscom", "", nil, 0, "saved.json", string(profileJSON(t, fixture(t), site))); err != nil {
 			t.Fatal(err)
 		}
 		if err := atomicJSON(samplePath(a.dir, site, "target"), sample{}); err != nil {

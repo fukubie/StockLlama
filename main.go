@@ -328,7 +328,11 @@ func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 	}()
 	return nil
 }
-func (a *app) learn(ctx context.Context, site, username string, limit int, filename, content string) error {
+
+// learn builds and saves a profile from a games file, the stored games of
+// linked accounts, or one account's recent games. A profile of linked accounts
+// is named and saved as its first account.
+func (a *app) learn(ctx context.Context, site, username string, accounts []account, limit int, filename, content string) error {
 	a.mu.Lock()
 	s := a.settings
 	a.mu.Unlock()
@@ -340,7 +344,12 @@ func (a *app) learn(ctx context.Context, site, username string, limit int, filen
 	if filename != "" {
 		games, p, err = importData(filename, []byte(content))
 	} else {
-		games, _, err = a.recent(ctx, site, username, true)
+		if len(accounts) > 0 {
+			site, username = accounts[0].Site, accounts[0].Username
+			games, err = storedGames(a.dir, accounts)
+		} else {
+			games, _, err = a.recent(ctx, site, username, true)
+		}
 		if err == nil {
 			if limit == 0 {
 				limit = recommendedGames(games)
@@ -373,6 +382,7 @@ func (a *app) learn(ctx context.Context, site, username string, limit int, filen
 		}
 		if filename == "" {
 			p.Site = site
+			p.Accounts = accounts
 		}
 	}
 	// A cancel can arrive during the last search or a file import.
@@ -632,11 +642,12 @@ func (a *app) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/learn", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Username string `json:"username"`
-			Site     string `json:"site"`
-			Limit    int    `json:"limit"`
-			Filename string `json:"filename"`
-			Content  string `json:"content"`
+			Username string    `json:"username"`
+			Site     string    `json:"site"`
+			Accounts []account `json:"accounts"`
+			Limit    int       `json:"limit"`
+			Filename string    `json:"filename"`
+			Content  string    `json:"content"`
 		}
 		if err := decode(w, r, &in); err != nil {
 			fail(w, err)
@@ -645,14 +656,18 @@ func (a *app) handler() http.Handler {
 		if in.Site == "" {
 			in.Site = "chesscom"
 		}
-		if in.Filename == "" && (!usernameRE.MatchString(in.Username) || in.Limit < 0 || in.Limit > 200) {
+		if in.Accounts != nil && (in.Filename != "" || !validAccounts(in.Accounts) || in.Limit < 0 || in.Limit > 200) {
+			fail(w, fmt.Errorf("link one or two accounts with valid sites and usernames, and 1–200 games"))
+			return
+		}
+		if in.Accounts == nil && in.Filename == "" && (!usernameRE.MatchString(in.Username) || in.Limit < 0 || in.Limit > 200) {
 			fail(w, fmt.Errorf("enter a valid username and 1–200 games"))
 			return
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		err := a.begin("Fetching games…", func(ctx context.Context) error {
-			return a.learn(ctx, in.Site, in.Username, in.Limit, in.Filename, in.Content)
+			return a.learn(ctx, in.Site, in.Username, in.Accounts, in.Limit, in.Filename, in.Content)
 		})
 		if err != nil {
 			fail(w, err)

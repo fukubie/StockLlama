@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +88,27 @@ func TestStoreRejectsPathTraversal(t *testing.T) {
 		if _, err := addToStore(dir, tc.site, tc.username, []rawGame{storeGame("AbCd1234")}); err == nil {
 			t.Fatalf("addToStore(%q, %q) returned nil error", tc.site, tc.username)
 		}
+	}
+}
+
+func TestStoredGamesMergesNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	older, newer := storeGame("AbCd1234"), storeGame("EfGh5678")
+	newer.PGN = strings.Replace(newer.PGN, "2026.10.01", "2026.10.02", 1)
+	if _, err := addToStore(dir, "lichess", "Alpha", []rawGame{older}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := addToStore(dir, "lichess", "Beta", []rawGame{older, newer}); err != nil {
+		t.Fatal(err)
+	}
+	games, err := storedGames(dir, []account{{"lichess", "Alpha"}, {"lichess", "Beta"}})
+	if err != nil || len(games) != 2 {
+		t.Fatalf("storedGames = %d games, %v; want 2", len(games), err)
+	}
+	if gameID(games[0].PGN) != gameID(newer.PGN) || games[0].Player != "Beta" || games[1].Player != "Alpha" {
+		t.Fatalf("storedGames order = %q from %s, %q from %s; want the newer game first and the shared game from Alpha", gameID(games[0].PGN), games[0].Player, gameID(games[1].PGN), games[1].Player)
+	}
+	if _, err := storedGames(t.TempDir(), []account{{"lichess", "Alpha"}}); err == nil {
+		t.Fatal("storedGames with no stored games returned nil error")
 	}
 }
