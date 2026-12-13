@@ -453,8 +453,12 @@ func (a *app) handler() http.Handler {
 			var p *profile
 			games, p, err = importData(in.Filename, []byte(in.Content))
 			if err == nil && p != nil {
-				_, statErr := os.Stat(profilePath(a.dir, p.Site, p.Username))
-				writeJSON(w, map[string]bool{"profile": true, "exists": statErr == nil})
+				exists := false
+				if usernameRE.MatchString(p.Username) {
+					_, statErr := os.Stat(profilePath(a.dir, p.Site, p.Username))
+					exists = statErr == nil
+				}
+				writeJSON(w, map[string]bool{"profile": true, "exists": exists})
 				return
 			}
 			if err == nil {
