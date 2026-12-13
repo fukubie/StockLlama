@@ -666,6 +666,23 @@ func TestLearnEndpointRestoresOfflineProfile(t *testing.T) {
 	}
 }
 
+func TestPreviewReportsExistingProfile(t *testing.T) {
+	a := newApp(t.TempDir())
+	p := fixture(t)
+	data, _ := json.Marshal(p)
+	input := map[string]any{"filename": "player.json", "content": string(data)}
+	for _, want := range []bool{false, true} {
+		code, body := request(t, a, "POST", "/api/preview", input)
+		var got map[string]bool
+		if err := json.Unmarshal(body, &got); code != 200 || err != nil || !got["profile"] || got["exists"] != want {
+			t.Fatalf("/api/preview = %d %s, want profile and exists %v", code, body, want)
+		}
+		if err := a.saveProfile(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestMalformedEndpointBodies(t *testing.T) {
 	a := newApp(t.TempDir())
 	for _, endpoint := range []string{"settings", "learn", "load", "play", "drill"} {

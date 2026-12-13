@@ -71,7 +71,10 @@ async function preview(file) {
  $('homeStatus').textContent = 'Fetching recent games 0%'; $('progress').hidden = false; $('progress').value = 0;
  if (file) { if (file.size > 12 * 1024 * 1024) throw Error('Choose a file smaller than 12 MB'); input.filename = file.name; input.content = await file.text(); }
  const r = await api('preview',input); $('progress').hidden = true;
- if (r.profile) { await api('learn',input); await waitForJob(); return; }
+ if (r.profile) {
+  if (r.exists && !confirm('Replace saved player '+JSON.parse(input.content).username+' with this profile')) { $('homeStatus').textContent = 'Import cancelled'; return; }
+  await api('learn',input); await waitForJob(); return;
+ }
  sampleUser = username; sampleSite = input.site; $('limit').max = r.recommended; $('limit').value = r.recommended;
  $('sampleText').textContent = `${r.available} games in this sample We recommend ${r.recommended} for a quick analysis`;
  $('samplePanel').hidden = false; $('homeStatus').textContent = r.cached ? 'Using saved games No download needed' : 'Games ready';
