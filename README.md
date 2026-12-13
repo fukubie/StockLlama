@@ -39,6 +39,18 @@ The import screen samples up to eight games and recommends a smaller analysis
 
 Use the synthetic [demo game](examples/demo.pgn) with the name PracticePartner
 
+## Your games
+
+Games come from the public [Chess.com](https://www.chess.com/news/view/published-data-api) and [Lichess](https://lichess.org/api) APIs without logging in, so only public games are fetched
+Sync all games stores every standard game of the selected account in `data/games/<site>/<username>.pgn`
+Later syncs add only new games
+Download games saves that file as PGN
+Stored games stay on this device and are never uploaded
+
+To learn from a Chess.com and a Lichess account in one profile sync both accounts first
+Then fetch games for one and enter the other under Also include before analysis
+The profile uses the stored games of both accounts and is saved under the first
+
 ## Coaching
 
 Stockfish provides offline move recommendations without a language model
