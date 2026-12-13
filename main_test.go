@@ -477,8 +477,9 @@ func TestStylesheet(t *testing.T) {
 	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") || w.Body.String() != stylesheet {
 		t.Fatal(w.Code, w.Header().Get("Content-Type"))
 	}
-	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "style-src 'self'") {
-		t.Fatalf("CSP must allow the same-origin stylesheet: %q", csp)
+	csp := w.Header().Get("Content-Security-Policy")
+	if !slices.Contains(strings.Split(csp, "; "), "style-src 'self'") || strings.Contains(csp, "'unsafe-inline'") {
+		t.Fatalf("CSP must allow only the same-origin stylesheet: %q", csp)
 	}
 	if !strings.Contains(page, `<link rel="stylesheet" href="/app.css">`) || strings.Contains(page, "<style") || strings.Contains(page, "style=") {
 		t.Fatal("index.html must link /app.css and have no inline styles")

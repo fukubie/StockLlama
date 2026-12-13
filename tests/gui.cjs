@@ -15,6 +15,9 @@ const path = require('node:path');
   const errors = [];
   const percentages = [];
   page.on('pageerror', e => errors.push(e.message));
+  // Chrome reports every CSP violation (such as a blocked inline style) as a console message.
+  const cspViolations = [];
+  page.on('console', m => { if (m.text().includes('Content Security Policy')) cspViolations.push(m.text()); });
   page.on('response', async r => { if(r.url().endsWith('/api/progress')) { try { percentages.push((await r.json()).percent); } catch {} } });
   await page.goto(process.env.STOCKLLAMA_URL || 'http://127.0.0.1:8765');
   originalSettings = await page.evaluate(() => fetch('/api/settings', {headers:{'X-StockLlama':document.querySelector('meta[name=session]').content}}).then(r=>r.json()));
@@ -180,6 +183,7 @@ const path = require('node:path');
   assert(percentages.includes(100));
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
+  assert.deepEqual(cspViolations, []);
   console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } catch (e) {
   // Leave something to look at when CI fails: a screenshot of where it stopped
