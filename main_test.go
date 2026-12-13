@@ -226,7 +226,7 @@ func TestProfileSaveLoadExport(t *testing.T) {
 func TestLoadMissingPlayer(t *testing.T) {
 	a := newApp(t.TempDir())
 	code, _ := request(t, a, "POST", "/api/load", map[string]string{"username": "absent"})
-	if code != 400 {
+	if code != 404 {
 		t.Fatal(code)
 	}
 }
@@ -1238,7 +1238,7 @@ func TestProfileSavedBeforeSitesStillLoads(t *testing.T) {
 			t.Fatalf("load %v gave site %q", body, got)
 		}
 	}
-	if status, _ := request(t, a, "POST", "/api/load", map[string]string{"username": "target", "site": "lichess"}); status != 400 {
+	if status, _ := request(t, a, "POST", "/api/load", map[string]string{"username": "target", "site": "lichess"}); status != 404 {
 		t.Fatal("loaded a Chess.com player as a Lichess player")
 	}
 }

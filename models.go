@@ -111,7 +111,7 @@ func modelRequest(ctx context.Context, s settings, method, path string, payload 
 	}
 	res, err := modelClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("cannot reach the selected model service; check endpoint and whether it is running")
+		return unreachableError{fmt.Errorf("cannot reach the selected model service; check endpoint and whether it is running")}
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
