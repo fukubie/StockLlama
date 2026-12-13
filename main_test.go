@@ -469,6 +469,21 @@ func TestIndexAnd404(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+func TestStylesheet(t *testing.T) {
+	a := newApp(t.TempDir())
+	r := httptest.NewRequest("GET", "http://127.0.0.1:8765/app.css", nil)
+	w := httptest.NewRecorder()
+	a.handler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") || w.Body.String() != stylesheet {
+		t.Fatal(w.Code, w.Header().Get("Content-Type"))
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "style-src 'self'") {
+		t.Fatalf("CSP must allow the same-origin stylesheet: %q", csp)
+	}
+	if !strings.Contains(page, `<link rel="stylesheet" href="/app.css">`) || strings.Contains(page, "<style") || strings.Contains(page, "style=") {
+		t.Fatal("index.html must link /app.css and have no inline styles")
+	}
+}
 func TestSettingsValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
