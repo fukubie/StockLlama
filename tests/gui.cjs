@@ -55,7 +55,22 @@ const path = require('node:path');
   await page.locator('#samplePanel').waitFor({state:'visible'});
   await page.locator('#analyseButton').click();
   await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
+  // With the "Also include" row empty, the learn request is unchanged.
+  assert.equal(await page.locator('#otherUsername').inputValue(), '');
   assert.deepEqual(sent, [['preview',{site:'lichess',username:'PracticePartner'}],['preview',{site:'lichess',username:'PracticePartner'}],['learn',{username:'PracticePartner',site:'lichess',limit:1}]]);
+  // With it filled in, learn sends both accounts, the main one first.
+  await page.locator('#otherSite').selectOption('chesscom');
+  await page.locator('#otherUsername').fill('SparringFriend');
+  await page.locator('#analyseButton').click();
+  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
+  assert.deepEqual(sent.at(-1), ['learn',{accounts:[{site:'lichess',username:'PracticePartner'},{site:'chesscom',username:'SparringFriend'}],limit:1}]);
+  // Linked accounts learn from stored games; with none stored, the server's error is shown.
+  await page.unroute('**/api/progress');
+  await page.route('**/api/progress', route => route.fulfill({json:{busy:false,percent:0,message:'Failed',error:'no stored games for these accounts; sync them first'}}));
+  await page.locator('#analyseButton').click();
+  await page.waitForFunction(() => document.querySelector('#toast.error')?.textContent.includes('no stored games'));
+  await page.locator('#otherUsername').fill('');
+  await page.locator('#toast').waitFor({state:'hidden'});
   await page.unrouteAll();
   await page.locator('#site').selectOption('chesscom');
   // Real offline PGN import through the file picker.
@@ -127,7 +142,7 @@ const path = require('node:path');
   assert(percentages.includes(100));
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
-  console.log('GUI PASS: settings, secret redaction, site picker, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+  console.log('GUI PASS: settings, secret redaction, site picker, linked accounts, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } finally {
   if(page&&originalSettings)await page.evaluate(s=>fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json','X-StockLlama':document.querySelector('meta[name=session]').content},body:JSON.stringify({...s,clear_key:true})}),originalSettings).catch(()=>{});
   await browser.close();

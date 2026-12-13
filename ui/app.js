@@ -121,7 +121,8 @@ async function loadDrill() { boardData=await api('drill',{index:drillIndex});dra
 function chatMessage(text, user=false) { const p=document.createElement('p');p.className=user?'chat-user':'chat-reply';p.textContent=clean(text);$('chatLog').append(p);while($('chatLog').children.length>6)$('chatLog').firstChild.remove();p.scrollIntoView({block:'nearest'}); }
 $('learnForm').onsubmit=e=>{e.preventDefault();action(()=>preview());};
 $('username').oninput=$('site').onchange=()=>{$('samplePanel').hidden=true;sampleUser='';};
-$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');await api('learn',{username:sampleUser,site:sampleSite,limit});await waitForJob();});
+// A second account sends accounts, which builds the profile from games stored by sync; the server's error says when none are stored.
+$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');const other=$('otherUsername').value.trim();await api('learn',other?{accounts:[{site:sampleSite||'chesscom',username:sampleUser},{site:$('otherSite').value,username:other}],limit}:{username:sampleUser,site:sampleSite,limit});await waitForJob();});
 $('importButton').onclick=()=>action(async()=>{const file=$('importFile').files[0];if(!file)throw Error('Choose a file first');await preview(file);});
 // The saved list shows Lichess players as "<username> (Lichess)"; usernames have no spaces.
 const savedPlayer=name=>{const m=/^(\S+) \(Lichess\)$/.exec(name);return m?{username:m[1],site:'lichess'}:{username:name};};
