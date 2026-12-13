@@ -18,7 +18,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -422,13 +421,7 @@ func (a *app) handler() http.Handler {
 		writeJSON(w, a.state())
 	})
 	mux.HandleFunc("GET /api/progress", func(w http.ResponseWriter, r *http.Request) { a.mu.Lock(); defer a.mu.Unlock(); writeJSON(w, a.job) })
-	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		s := a.settings
-		s.APIKey = ""
-		writeJSON(w, s)
-	})
+	mux.HandleFunc("GET /api/settings", a.handleGetSettings)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ready": true, "version": version})
 	})
@@ -473,66 +466,9 @@ func (a *app) handler() http.Handler {
 		}
 		writeJSON(w, previewResponse{Available: len(games), Cached: cached, Recommended: recommendedGames(games)})
 	})
-	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			settings
-			ClearKey bool `json:"clear_key"`
-		}
-		if err := decode(w, r, &input); err != nil {
-			fail(w, err)
-			return
-		}
-		if err := validSettings(input.settings); err != nil {
-			fail(w, err)
-			return
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.job.Busy {
-			fail(w, fmt.Errorf("wait for the current task before changing settings"))
-			return
-		}
-		s := input.settings
-		// Only check a new path, so a saved legacy relative path still saves.
-		if s.Engine != a.settings.Engine {
-			if err := validEngine(s.Engine); err != nil {
-				fail(w, err)
-				return
-			}
-		}
-		if s.APIKey == "" && !input.ClearKey {
-			s.APIKey = a.settings.APIKey
-		}
-		// The settings form does not send engine options, so keep the saved ones.
-		if s.EngineThreads == 0 {
-			s.EngineThreads = a.settings.EngineThreads
-		}
-		if s.EngineHashMB == 0 {
-			s.EngineHashMB = a.settings.EngineHashMB
-		}
-		safe := s
-		safe.APIKey = ""
-		if err := atomicJSON(filepath.Join(a.dir, "settings.json"), safe); err != nil {
-			fail(w, err)
-			return
-		}
-		// Analyse restarts the play engine when the engine path or options change.
-		a.settings = s
-		writeJSON(w, map[string]bool{"saved": true, "has_key": s.APIKey != ""})
-	})
-	mux.HandleFunc("POST /api/models", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		s := a.settings
-		a.mu.Unlock()
-		names, message := detectModels(r.Context(), s)
-		writeJSON(w, modelsResponse{Message: message, Models: names})
-	})
-	mux.HandleFunc("GET /api/hardware", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		s := a.settings
-		a.mu.Unlock()
-		writeJSON(w, gpuUsage(r.Context(), s))
-	})
+	mux.HandleFunc("POST /api/settings", a.handleSaveSettings)
+	mux.HandleFunc("POST /api/models", a.handleModels)
+	mux.HandleFunc("GET /api/hardware", a.handleHardware)
 	mux.HandleFunc("POST /api/hint", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Mode  string `json:"mode"`
@@ -568,81 +504,9 @@ func (a *app) handler() http.Handler {
 		}
 		writeJSON(w, map[string]string{"text": shortText(text)})
 	})
-	mux.HandleFunc("POST /api/browse", func(w http.ResponseWriter, r *http.Request) {
-		if runtime.GOOS != "windows" {
-			fail(w, fmt.Errorf("paste the folder path on this operating system"))
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", `Add-Type -AssemblyName System.Windows.Forms; $picker = New-Object System.Windows.Forms.FolderBrowserDialog; $picker.Description = 'Choose your Ollama models folder'; if ($picker.ShowDialog() -eq 'OK') { [Console]::Write($picker.SelectedPath) }`)
-		out, err := cmd.Output()
-		if err != nil {
-			fail(w, fmt.Errorf("folder picker unavailable; paste the path instead"))
-			return
-		}
-		writeJSON(w, map[string]string{"folder": strings.TrimSpace(string(out))})
-	})
-	mux.HandleFunc("POST /api/ollama/start", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.ollamaStopping {
-			fail(w, fmt.Errorf("the app is shutting down"))
-			return
-		}
-		if a.ollama != nil {
-			fail(w, fmt.Errorf("an app-managed Ollama instance is already running"))
-			return
-		}
-		cmd, err := startOllama(a.settings)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		instance := &managedOllama{cmd: cmd, done: make(chan struct{})}
-		a.ollama = instance
-		go func() {
-			_ = cmd.Wait()
-			a.mu.Lock()
-			if a.ollama == instance {
-				a.ollama = nil
-			}
-			close(instance.done)
-			a.mu.Unlock()
-		}()
-		writeJSON(w, map[string]string{"message": "Ollama starting on port 11435. Wait a moment, then Detect models."})
-	})
-	mux.HandleFunc("POST /api/engine/install", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		err := a.begin("Downloading official Stockfish…", func(ctx context.Context) error {
-			ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			defer cancel()
-			// Stop the play engine so Windows lets the install replace its file.
-			a.closeEngine()
-			path, err := installEngine(ctx, func(percent int) { a.mu.Lock(); a.job.Percent = min(95, percent); a.mu.Unlock() })
-			if err != nil {
-				return err
-			}
-			e, err := newEngine(path, engineOptions{})
-			if err != nil {
-				return err
-			}
-			e.Close()
-			a.closeEngine()
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			a.settings.Engine = path
-			s := a.settings
-			s.APIKey = ""
-			return atomicJSON(filepath.Join(a.dir, "settings.json"), s)
-		})
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		writeJSON(w, map[string]bool{"started": true})
-	})
+	mux.HandleFunc("POST /api/browse", a.handleBrowse)
+	mux.HandleFunc("POST /api/ollama/start", a.handleOllamaStart)
+	mux.HandleFunc("POST /api/engine/install", a.handleEngineInstall)
 	mux.HandleFunc("POST /api/learn", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string    `json:"username"`
