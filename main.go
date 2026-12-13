@@ -155,8 +155,13 @@ func writeJSON(w http.ResponseWriter, v any) {
 // errBadDrill is returned when a saved drill position cannot be parsed.
 var errBadDrill = fmt.Errorf("this drill position is invalid; re-analyse the player to rebuild drills")
 
+// fail answers 502 when err is an unreachableError and 400 otherwise.
 func fail(w http.ResponseWriter, err error) {
-	failStatus(w, http.StatusBadRequest, err)
+	code := http.StatusBadRequest
+	if errors.As(err, new(unreachableError)) {
+		code = http.StatusBadGateway
+	}
+	failStatus(w, code, err)
 }
 
 // failStatus writes err as a JSON error response with the given status code.
@@ -171,14 +176,6 @@ func failStatus(w http.ResponseWriter, code int, err error) {
 // unreachableError marks a failure to reach Chess.com, Lichess, or the model service.
 type unreachableError struct{ error }
 
-// failUpstream answers 502 when err is an unreachableError and 400 otherwise.
-func failUpstream(w http.ResponseWriter, err error) {
-	code := http.StatusBadRequest
-	if errors.As(err, new(unreachableError)) {
-		code = http.StatusBadGateway
-	}
-	failStatus(w, code, err)
-}
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	return json.NewDecoder(r.Body).Decode(v)
@@ -486,7 +483,7 @@ func (a *app) handler() http.Handler {
 			games, cached, err = a.recent(r.Context(), in.Site, in.Username, false)
 		}
 		if err != nil {
-			failUpstream(w, err)
+			fail(w, err)
 			return
 		}
 		writeJSON(w, previewResponse{Available: len(games), Cached: cached, Recommended: recommendedGames(games)})
@@ -911,7 +908,7 @@ func (a *app) handler() http.Handler {
 		}
 		answer, err := coachWithFacts(r.Context(), p, s, facts, in.Question)
 		if err != nil {
-			failUpstream(w, err)
+			fail(w, err)
 			return
 		}
 		writeJSON(w, map[string]string{"text": answer})
