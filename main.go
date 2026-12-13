@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -199,17 +200,35 @@ func atomicWrite(path string, data []byte) error {
 	}
 	return os.Rename(f.Name(), path)
 }
-func (a *app) saveProfile(p *profile) error {
-	return atomicJSON(filepath.Join(a.dir, "profiles", strings.ToLower(p.Username)+".json"), p)
+
+// profilePath names a saved player's file. Lichess players have their own
+// folder so they never replace a Chess.com player with the same name, while
+// Chess.com and imported players keep the path older saves use. Callers check
+// username with usernameRE and site with validProfileSite.
+func profilePath(dir, site, username string) string {
+	name := strings.ToLower(username) + ".json"
+	if site == "lichess" {
+		return filepath.Join(dir, "profiles", "lichess", name)
+	}
+	return filepath.Join(dir, "profiles", name)
 }
+func (a *app) saveProfile(p *profile) error {
+	return atomicJSON(profilePath(a.dir, p.Site, p.Username), p)
+}
+
+// profiles lists saved players by file name, with Lichess players shown as
+// "<username> (Lichess)". Usernames cannot contain spaces, so the label is unambiguous.
 func (a *app) profiles() []string {
-	entries, _ := os.ReadDir(filepath.Join(a.dir, "profiles"))
 	names := []string{}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
-			names = append(names, strings.TrimSuffix(e.Name(), ".json"))
+	for _, folder := range []struct{ path, label string }{{"", ""}, {"lichess", " (Lichess)"}} {
+		entries, _ := os.ReadDir(filepath.Join(a.dir, "profiles", folder.path))
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+				names = append(names, strings.TrimSuffix(e.Name(), ".json")+folder.label)
+			}
 		}
 	}
+	slices.Sort(names)
 	return names
 }
 
@@ -351,6 +370,9 @@ func (a *app) learn(ctx context.Context, site, username string, limit int, filen
 		})
 		if err != nil {
 			return err
+		}
+		if filename == "" {
+			p.Site = site
 		}
 	}
 	// A cancel can arrive during the last search or a file import.
@@ -655,9 +677,14 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/load", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
+			Site     string `json:"site"`
 		}
 		if err := decode(w, r, &in); err != nil || !usernameRE.MatchString(in.Username) {
 			fail(w, fmt.Errorf("invalid saved player"))
+			return
+		}
+		if !validProfileSite(in.Site) {
+			fail(w, fmt.Errorf("unknown site"))
 			return
 		}
 		a.mu.Lock()
@@ -666,7 +693,7 @@ func (a *app) handler() http.Handler {
 			fail(w, fmt.Errorf("wait for analysis to finish"))
 			return
 		}
-		data, err := os.ReadFile(filepath.Join(a.dir, "profiles", strings.ToLower(in.Username)+".json"))
+		data, err := os.ReadFile(profilePath(a.dir, in.Site, in.Username))
 		if err != nil {
 			fail(w, fmt.Errorf("saved player not found"))
 			return
@@ -687,9 +714,14 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/delete", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Username string `json:"username"`
+			Site     string `json:"site"`
 		}
 		if err := decode(w, r, &in); err != nil || !usernameRE.MatchString(in.Username) {
 			fail(w, fmt.Errorf("invalid saved player"))
+			return
+		}
+		if !validProfileSite(in.Site) {
+			fail(w, fmt.Errorf("unknown site"))
 			return
 		}
 		a.mu.Lock()
@@ -698,8 +730,8 @@ func (a *app) handler() http.Handler {
 			fail(w, fmt.Errorf("wait for analysis to finish"))
 			return
 		}
-		name := strings.ToLower(in.Username) + ".json"
-		err := os.Remove(filepath.Join(a.dir, "profiles", name))
+		lichess := in.Site == "lichess"
+		err := os.Remove(profilePath(a.dir, in.Site, in.Username))
 		if errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "saved player not found", http.StatusNotFound)
 			return
@@ -708,13 +740,18 @@ func (a *app) handler() http.Handler {
 			fail(w, err)
 			return
 		}
-		for _, site := range []string{"", "chesscom", "lichess"} {
-			if err = os.Remove(filepath.Join(a.dir, "games", site, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Keep the recent games of the same name on the other site.
+		sites := []string{"", "chesscom"}
+		if lichess {
+			sites = []string{"lichess"}
+		}
+		for _, site := range sites {
+			if err = os.Remove(samplePath(a.dir, site, in.Username)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				fail(w, err)
 				return
 			}
 		}
-		if a.current != nil && strings.EqualFold(a.current.Username, in.Username) {
+		if a.current != nil && strings.EqualFold(a.current.Username, in.Username) && (a.current.Site == "lichess") == lichess {
 			a.current = nil
 		}
 		writeJSON(w, a.state())
