@@ -93,6 +93,64 @@ jobs:
           path: coverage.out
           retention-days: 14
 
+  gui:
+    name: GUI (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Install Stockfish for the engine
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q stockfish
+      - name: Install the Playwright Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build
+        run: go build -trimpath -ldflags="-s -w" -o bin/stockllama .
+      - name: Run the GUI suite against a running app
+        run: |
+          STOCKFISH_PATH=/usr/games/stockfish STOCKLLAMA_ADDR=127.0.0.1:8765 ./bin/stockllama &
+          app_pid=$!
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS --noproxy '*' http://127.0.0.1:8765/health | grep -q '"ready":true'; then
+              ready=true
+              break
+            fi
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              echo "::error::The app exited before it was ready"
+              exit 1
+            fi
+            sleep 0.5
+          done
+          if [ "$ready" != true ]; then
+            echo "::error::The app did not become ready"
+            kill "$app_pid" 2>/dev/null || true
+            exit 1
+          fi
+          status=0
+          npm run test:gui || status=$?
+          kill -INT "$app_pid" 2>/dev/null || true
+          wait "$app_pid" 2>/dev/null || true
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: gui-failure
+          path: test-results
+          retention-days: 14
+
   build:
     name: Build (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
@@ -125,7 +183,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, test, build]
+    needs: [lint, test, build, gui]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed

@@ -165,6 +165,17 @@ const path = require('node:path');
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
   console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+ } catch (e) {
+  // Leave something to look at when CI fails: a screenshot of where it stopped
+  // and the error next to the page it happened on.
+  if (page) {
+   try {
+    fs.mkdirSync('test-results', { recursive: true });
+    await page.screenshot({ path: 'test-results/failure.png', fullPage: true });
+    fs.writeFileSync('test-results/failure.txt', `${e && e.stack ? e.stack : e}\nURL: ${page.url()}\n`);
+   } catch {}
+  }
+  throw e;
  } finally {
   if(page&&originalSettings)await page.evaluate(s=>fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json','X-StockLlama':document.querySelector('meta[name=session]').content},body:JSON.stringify({...s,clear_key:true})}),originalSettings).catch(()=>{});
   await browser.close();
