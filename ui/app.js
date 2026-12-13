@@ -19,7 +19,9 @@ async function action(fn) {
 }
 async function refresh() {
  state = await api('state');
- $('engineNote').textContent = state.engine_installed ? 'Stockfish ready' : 'Open Settings to install Stockfish';
+ const update = state.engine_release && state.engine_release !== state.engine_release_pinned;
+ $('engineNote').textContent = update ? `Stockfish update available (${state.engine_release} → ${state.engine_release_pinned}). Open Settings to install it.` : state.engine_installed ? 'Stockfish ready' : 'Open Settings to install Stockfish';
+ $('installEngine').textContent = update ? 'Update Stockfish' : 'Install Stockfish';
  $('savedArea').hidden = !state.profiles.length; const old = $('saved').value;
  $('saved').replaceChildren(...state.profiles.map(name => { const o = document.createElement('option'); o.value = name; o.textContent = name; return o; }));
  if (state.profiles.includes(old)) $('saved').value = old;

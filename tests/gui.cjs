@@ -19,6 +19,16 @@ const path = require('node:path');
   await page.goto(process.env.STOCKLLAMA_URL || 'http://127.0.0.1:8765');
   originalSettings = await page.evaluate(() => fetch('/api/settings', {headers:{'X-StockLlama':document.querySelector('meta[name=session]').content}}).then(r=>r.json()));
   await page.waitForFunction(() => document.querySelector('#engineNote').textContent.includes('Stockfish ready'));
+  // An older installed release shows the update note and the Update label; a matching or empty one keeps today's text.
+  for (const [release, note, label] of [['sf_17', 'Stockfish update available (sf_17 → sf_18). Open Settings to install it.', 'Update Stockfish'], ['sf_18', 'Stockfish ready', 'Install Stockfish'], ['', 'Stockfish ready', 'Install Stockfish']]) {
+   await page.route('**/api/state', async route => { const r = await route.fetch(); return route.fulfill({response:r, json:{...await r.json(), engine_installed:true, engine_release:release, engine_release_pinned:'sf_18'}}); });
+   await page.reload();
+   await page.waitForFunction(n => document.querySelector('#engineNote').textContent === n, note);
+   assert.equal(await page.locator('#installEngine').textContent(), label);
+   await page.unroute('**/api/state');
+  }
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#engineNote').textContent.includes('Stockfish ready'));
   await page.locator('#openSettings').click();
   await page.locator('#settingsDialog').waitFor({state:'visible'});
   await page.locator('#provider').selectOption('ollama');
