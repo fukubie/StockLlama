@@ -156,7 +156,7 @@ func chessComError(err error) error {
 		return fmt.Errorf("chess.com returned %d; check username or try again later", int(status))
 	}
 	if errors.Is(err, errRequest) && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("cannot reach Chess.com; check internet or import a file")
+		return unreachableError{fmt.Errorf("cannot reach Chess.com; check internet or import a file")}
 	}
 	return err
 }
@@ -172,7 +172,7 @@ func lichessError(err error) error {
 		return fmt.Errorf("lichess.org returned %d; try again later", int(status))
 	}
 	if errors.Is(err, errRequest) && !errors.Is(err, context.Canceled) {
-		return errors.New("cannot reach lichess.org; check internet or import a file")
+		return unreachableError{errors.New("cannot reach lichess.org; check internet or import a file")}
 	}
 	return err
 }
