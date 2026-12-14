@@ -20,6 +20,22 @@ The app prints its local address
 It accepts connections only from your own device
 Set `STOCKLLAMA_ADDR` to use another local address such as `localhost:8765` or `[::1]:8765`
 
+## Download a release
+
+Each [release](https://github.com/fukubie/StockLlama/releases) has a binary for each platform and a `SHA256SUMS` file
+Download the binary for your platform and `SHA256SUMS` into one directory
+On Linux and macOS make the binary executable with `chmod +x`
+
+Check the checksum and the build provenance before you run it
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify stockllama-linux-amd64 -R fukubie/StockLlama
+```
+
+On macOS use `shasum -a 256 -c --ignore-missing SHA256SUMS`
+The attestation proves that the release workflow in this repository built the file
+
 ## Prepare for a player
 
 Pick Chess.com or Lichess as the site
