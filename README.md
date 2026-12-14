@@ -11,6 +11,7 @@ A local chess trainer built with Go and Stockfish
 ## Quick start
 
 To run without Go use a [release binary](#download-a-release)
+
 The steps below run the app from source
 
 1. Install [Go](https://go.dev/dl/) 1.26 or newer and clone this repository
