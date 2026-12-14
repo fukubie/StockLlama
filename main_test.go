@@ -317,6 +317,9 @@ func TestStateJSONKeys(t *testing.T) {
 	}
 	expectKeys(t, "profile", profile, "analysed_moves", "games", "notes", "openings", "puzzle_count", "record", "username")
 }
+
+// TestStateEngineRelease also covers #157: an install from an older
+// stockfishTag reports an update until the engine is installed again.
 func TestStateEngineRelease(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -346,42 +349,15 @@ func TestStateEngineRelease(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestStateEngineReleaseAfterBump covers #157: an install from an older
-// stockfishTag reports an update until the engine is installed again.
-func TestStateEngineReleaseAfterBump(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	if err := os.Mkdir("engines", 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join("engines", "Stockfish-RELEASE.txt"), []byte("sf_old"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	installed, err := filepath.Abs(localEngine())
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := newApp(dir)
-	a.settings.Engine = installed
-	release := func() string {
-		code, data := request(t, a, "GET", "/api/state", nil)
-		var got stateResponse
-		if err := json.Unmarshal(data, &got); code != 200 || err != nil || got.EngineReleasePinned != stockfishTag {
-			t.Fatalf("/api/state = %d %s, want pinned %q", code, data, stockfishTag)
-		}
-		return got.EngineRelease
-	}
-	if got := release(); got != "sf_old" {
-		t.Fatalf("release before reinstall = %q, want sf_old", got)
-	}
 	path, err := installArchive(t, ".zip", zipArchive("stockfish/stockfish-test", "engine"))
 	if err != nil || !strings.EqualFold(path, installed) {
 		t.Fatalf("install = %q, %v, want %q", path, err, installed)
 	}
-	if got := release(); got != stockfishTag {
-		t.Fatalf("release after reinstall = %q, want %q", got, stockfishTag)
+	a.settings.Engine = installed
+	code, data := request(t, a, "GET", "/api/state", nil)
+	var got stateResponse
+	if err := json.Unmarshal(data, &got); code != 200 || err != nil || got.EngineRelease != stockfishTag {
+		t.Fatalf("/api/state after reinstall = %d %s, want release %q", code, data, stockfishTag)
 	}
 }
 func TestDrillWrongCorrectReveal(t *testing.T) {
