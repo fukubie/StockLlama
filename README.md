@@ -43,6 +43,8 @@ gh attestation verify stockllama-linux-amd64 -R fukubie/StockLlama
 ```
 
 On macOS use `shasum -a 256 -c --ignore-missing SHA256SUMS`
+On Windows run `Get-FileHash .\stockllama-windows-amd64.exe -Algorithm SHA256` and compare the hash with the matching line in `SHA256SUMS`
+Sign in with `gh auth login` before you run `gh attestation verify`
 The attestation proves that the release workflow in this repository built the file
 
 ## Prepare for a player
