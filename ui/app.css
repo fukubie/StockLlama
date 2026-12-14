@@ -76,7 +76,7 @@ details{margin-top:14px}
 #workStatus{margin:12px 0}
 #coachText{min-height:100px}
 @media(max-width:760px){main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
-@media(prefers-reduced-motion:no-preference){button{transition:background .15s,border-color .15s}}
+button{transition:background .15s,border-color .15s}
 .coach-panel{position:sticky;top:20px}
 #chatLog{max-height:220px;overflow:auto;margin-top:12px}
 .chat-user,.chat-reply{padding:10px 12px;border-radius:8px;font-size:14px;margin:8px 0}
@@ -85,7 +85,7 @@ details{margin-top:14px}
 @media(max-width:760px){.coach-panel{position:static}}
 .coach-panel{max-height:70vh;overflow:auto;transition:opacity .15s,transform .15s,visibility .15s}
 .coach-panel.closed{opacity:0;transform:translateX(24px);visibility:hidden;pointer-events:none;max-height:0;padding-top:0;padding-bottom:0;border:0;margin-top:0}
-@media(prefers-reduced-motion:reduce){.coach-panel{transition:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none !important;animation:none !important;scroll-behavior:auto !important}}
 .sync-row{margin-top:12px}
 .full{width:100%}
 .narrow{width:80px}

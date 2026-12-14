@@ -161,6 +161,19 @@ const path = require('node:path');
   await page.screenshot({ path: 'test-results/mobile.png', fullPage: true });
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.screenshot({ path: 'test-results/workspace.png', fullPage: true });
+  // Reduced motion: one rule turns off every transition and animation (#247).
+  const transitionOf = sel => page.locator(sel).first().evaluate(e => [...new Set(getComputedStyle(e).transitionDuration.split(', '))].join(', '));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await transitionOf('#back'), '0.15s');
+  assert.equal(await transitionOf('#coachPanel'), '0.15s');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await transitionOf('#back'), '0s');
+  assert.equal(await transitionOf('#coachPanel'), '0s');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // The two older rules are replaced by that one rule.
+  const css = await page.evaluate(() => fetch('/app.css').then(r => r.text()));
+  assert.equal((css.match(/prefers-reduced-motion/g) || []).length, 1);
+  assert(!css.includes('prefers-reduced-motion:no-preference'));
   if (process.env.STOCKLLAMA_LIVE_TEST === '1') {
    await page.locator('#back').click();
    await page.locator('#username').fill(process.env.CHESS_USERNAME || 'Hikaru');
