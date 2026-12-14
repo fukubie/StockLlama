@@ -1,13 +1,22 @@
 # StockLlama
 
+[![CI](https://github.com/fukubie/StockLlama/actions/workflows/ci.yml/badge.svg)](https://github.com/fukubie/StockLlama/actions/workflows/ci.yml)
+[![Security](https://github.com/fukubie/StockLlama/actions/workflows/security.yml/badge.svg)](https://github.com/fukubie/StockLlama/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/fukubie/StockLlama/badge)](https://scorecard.dev/viewer/?uri=github.com/fukubie/StockLlama)
+
 A local chess trainer built with Go and Stockfish
 
-## Run
+![The training room with a board, player notes and the coach](docs/screenshot.png)
 
-On Windows open `start.cmd`
-On Linux and macOS run `./start.sh`
-For a fresh clone install [Go](https://go.dev/dl/) 1.26 or newer first
-Use Settings to install Stockfish or choose an existing executable
+## Quick start
+
+1. Install [Go](https://go.dev/dl/) 1.26 or newer and clone this repository
+2. Start the app from the project directory
+   - Windows: open `start.cmd`
+   - macOS and Linux: run `./start.sh`, which needs `curl` or `wget`
+3. The script builds the app when needed and opens `http://127.0.0.1:8765` in your browser
+4. Use Settings to install Stockfish or choose an existing executable
+5. Press Ctrl+C in the terminal to stop the app
 
 To build and run by hand use the project directory
 
