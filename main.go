@@ -287,11 +287,21 @@ type drillResponse struct {
 }
 type boardResponse struct {
 	Fen     string        `json:"fen"`
+	History []historyMove `json:"history"`
 	Human   string        `json:"human"`
-	Legal   []string      `json:"legal"`
-	Message string        `json:"message"`
-	Outcome chess.Outcome `json:"outcome"`
-	Turn    string        `json:"turn"`
+	// LastMove is the UCI of the last ply, or empty before the first move.
+	LastMove string        `json:"last_move"`
+	Legal    []string      `json:"legal"`
+	Message  string        `json:"message"`
+	Outcome  chess.Outcome `json:"outcome"`
+	Turn     string        `json:"turn"`
+}
+
+// historyMove is one ply of the game; FEN is the position after the move.
+type historyMove struct {
+	SAN string `json:"san"`
+	UCI string `json:"uci"`
+	FEN string `json:"fen"`
 }
 
 func (a *app) state() stateResponse {
@@ -314,7 +324,16 @@ func (a *app) board(message string) boardResponse {
 	for _, m := range a.game.ValidMoves() {
 		moves = append(moves, m.String())
 	}
-	return boardResponse{Fen: pos.String(), Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
+	history := []historyMove{}
+	positions := a.game.Positions()
+	for i, m := range a.game.Moves() {
+		history = append(history, historyMove{SAN: (chess.AlgebraicNotation{}).Encode(positions[i], m), UCI: m.String(), FEN: positions[i+1].String()})
+	}
+	last := ""
+	if len(history) > 0 {
+		last = history[len(history)-1].UCI
+	}
+	return boardResponse{Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
 }
 
 // begin runs fn in the background as the only job. Callers must hold a.mu.

@@ -310,7 +310,10 @@ func TestStateJSONKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("board = %T, want object", got["board"])
 	}
-	expectKeys(t, "board", board, "fen", "human", "legal", "message", "outcome", "turn")
+	expectKeys(t, "board", board, "fen", "history", "human", "last_move", "legal", "message", "outcome", "turn")
+	if history, ok := board["history"].([]any); !ok || len(history) != 0 || board["last_move"] != "" {
+		t.Fatalf("history = %v, last_move = %v, want [] and empty", board["history"], board["last_move"])
+	}
 	profile, ok := got["profile"].(map[string]any)
 	if !ok {
 		t.Fatalf("profile = %T, want object", got["profile"])
@@ -397,6 +400,41 @@ func TestFailedEngineRollsBackHumanMove(t *testing.T) {
 	code, _ := request(t, a, "POST", "/api/play", map[string]string{"move": "e4"})
 	if code != 400 || a.game.FEN() != before {
 		t.Fatal("human move was not rolled back")
+	}
+}
+func TestBoardHistory(t *testing.T) {
+	a := newApp(t.TempDir())
+	for _, uci := range []string{"e2e4", "c7c5"} {
+		m, err := legalMove(a.game.Position(), uci)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.game.Move(m)
+	}
+	status, data := request(t, a, "GET", "/api/state", nil)
+	var got struct {
+		Board struct {
+			History  []map[string]string `json:"history"`
+			LastMove string              `json:"last_move"`
+		} `json:"board"`
+	}
+	if status != 200 || json.Unmarshal(data, &got) != nil {
+		t.Fatal(status, string(data))
+	}
+	want := []map[string]string{
+		{"san": "e4", "uci": "e2e4", "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"},
+		{"san": "c5", "uci": "c7c5", "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2"},
+	}
+	if len(got.Board.History) != len(want) {
+		t.Fatalf("history = %v, want %v", got.Board.History, want)
+	}
+	for i := range want {
+		if !maps.Equal(got.Board.History[i], want[i]) {
+			t.Fatalf("history[%d] = %v, want %v", i, got.Board.History[i], want[i])
+		}
+	}
+	if got.Board.LastMove != "c7c5" {
+		t.Fatalf("last_move = %q, want c7c5", got.Board.LastMove)
 	}
 }
 func TestPlayColor(t *testing.T) {
