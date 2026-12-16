@@ -107,8 +107,10 @@ function renderSquares() {
   const file=flip?7-x:x, rank=flip?y+1:8-y, sq=String.fromCharCode(97+file)+rank, ch=cells[sq], b=document.createElement('button');
   b.type='button'; b.className='square '+((file+rank)%2?'light':'dark')+(ch?(ch===ch.toUpperCase()?' white':' black'):''); b.dataset.square=sq;
   b.setAttribute('aria-label',sq+(ch?' '+(ch===ch.toUpperCase()?'white ':'black ')+({k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[ch.toLowerCase()]):' empty'));
-  if(ch){const span=document.createElement('span');span.textContent=pieces[ch];b.append(span);}
-  if(x===0||y===7){const c=document.createElement('small');c.className='coord';c.textContent=y===7?sq[0]:sq[1];b.append(c);}
+  // The square's name comes from the label above, so the glyph and the coordinate are drawn
+  // for the eye only; leaving them exposed made the visible text disagree with the name (#284).
+  if(ch){const span=document.createElement('span');span.textContent=pieces[ch];span.setAttribute('aria-hidden','true');b.append(span);}
+  if(x===0||y===7)b.dataset.coord=y===7?sq[0]:sq[1];
   b.onclick=()=>clickSquare(sq); if(last&&(sq===last.slice(0,2)||sq===last.slice(2,4)))b.classList.add('last'); if(sq===selected)b.classList.add('selected'); if(selected&&(boardData.legal||[]).some(m=>m.startsWith(selected+sq)))b.classList.add('target'); buttons.push(b);
  }
  $('board').replaceChildren(...buttons);
