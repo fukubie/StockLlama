@@ -126,6 +126,10 @@ const path = require('node:path');
   await page.locator('#room').waitFor({ state: 'visible', timeout: 120000 });
   assert.equal(await page.locator('#homeStatus').textContent(), 'Ready 100%');
   assert.equal(await page.locator('#board button').count(), 64);
+  // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
+  const ringAfterTab = async from => { await page.locator(from).focus(); await page.keyboard.press('Tab'); return page.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return {square:e.classList.contains('square'), visible:e.matches(':focus-visible'), style:s.outlineStyle, width:s.outlineWidth, offset:s.outlineOffset}; }); };
+  assert.deepEqual(await ringAfterTab('#move'), {square:false, visible:true, style:'solid', width:'3px', offset:'2px'});
+  assert.deepEqual(await ringAfterTab('#board button >> nth=0'), {square:true, visible:true, style:'solid', width:'3px', offset:'-3px'});
   await page.locator('#closeCoach').click();
   assert.equal(await page.locator('#toggleCoach').getAttribute('aria-expanded'), 'false');
   await page.locator('#toggleCoach').click();
