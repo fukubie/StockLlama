@@ -138,6 +138,20 @@ const path = require('node:path');
   await page.locator('[data-square=e2]').click();
   await page.locator('[data-square=e4]').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.includes('learned'));
+  // The last move's from and to squares are highlighted; the highlight follows the next move and a new game clears it (#252).
+  const lastSquares = () => page.locator('#board .square.last').evaluateAll(bs => bs.map(b => b.dataset.square).sort());
+  const lastMove = () => page.evaluate(() => boardData.last_move);
+  const firstLast = await lastMove();
+  assert.deepEqual(await lastSquares(), [firstLast.slice(0,2), firstLast.slice(2,4)].sort());
+  const next = await page.evaluate(() => boardData.legal[0]);
+  await page.locator(`[data-square=${next.slice(0,2)}]`).click();
+  await page.locator(`[data-square=${next.slice(2,4)}]`).click();
+  await page.waitForFunction(m => boardData.last_move !== m && !document.body.hasAttribute('aria-busy'), firstLast);
+  const secondLast = await lastMove();
+  assert.deepEqual(await lastSquares(), [secondLast.slice(0,2), secondLast.slice(2,4)].sort());
+  await page.locator('#newGame').click();
+  await page.waitForFunction(() => boardData.last_move === '' && !document.body.hasAttribute('aria-busy'));
+  assert.deepEqual(await lastSquares(), []);
   await page.locator('#drillTab').click();
   await page.locator('#reveal').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred'));
@@ -201,7 +215,7 @@ const path = require('node:path');
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
-  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, coaching, export/import, mobile layout' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } catch (e) {
   // Leave something to look at when CI fails: a screenshot of where it stopped
   // and the error next to the page it happened on.

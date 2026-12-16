@@ -1,4 +1,4 @@
-:root{font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#f6f5ef;--surface:#fff;--surface-2:#fafbf8;--surface-dialog:#fdfdf9;--border:#d9dcd2;--border-input:#cdd2c7;--border-file:#c3cebd;--border-pill:#d0d7c9;--text:#202820;--muted:#677265;--text-label:#586b59;--text-footer:#6a7567;--text-note:#687362;--accent:#315d46;--on-accent:#fff;--danger:#a52d23;--danger-strong:#7f2e26;--focus:#1f3d2c;--board-frame:#31513e;--sq-light:#e8ecde;--sq-dark:#839b7b;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#dfcf75;--target-dot:#223e39a8;--target-ring:#234c37a0;--coord:#23402d;--tab-active-bg:#e2eadc;--tab-active-border:#a4b698;--tab-active-text:#254b36;--backdrop:#12231880;--toast-bg:#273e2f;--tag-bg:#e8eddf;--chat-user:#edf0e7;--chat-reply:#f7f8f3;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
+:root{font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#f6f5ef;--surface:#fff;--surface-2:#fafbf8;--surface-dialog:#fdfdf9;--border:#d9dcd2;--border-input:#cdd2c7;--border-file:#c3cebd;--border-pill:#d0d7c9;--text:#202820;--muted:#677265;--text-label:#586b59;--text-footer:#6a7567;--text-note:#687362;--accent:#315d46;--on-accent:#fff;--danger:#a52d23;--danger-strong:#7f2e26;--focus:#1f3d2c;--board-frame:#31513e;--sq-light:#e8ecde;--sq-dark:#839b7b;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#dfcf75;--hl-last:rgba(255,213,0,.45);--target-dot:#223e39a8;--target-ring:#234c37a0;--coord:#23402d;--tab-active-bg:#e2eadc;--tab-active-border:#a4b698;--tab-active-text:#254b36;--backdrop:#12231880;--toast-bg:#273e2f;--tag-bg:#e8eddf;--chat-user:#edf0e7;--chat-reply:#f7f8f3;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
 *{box-sizing:border-box}
 body{margin:0}
 button,input,select{font:inherit}
@@ -44,6 +44,7 @@ input,select{border:1px solid var(--border-input);background:var(--surface);bord
 .square.dark{background:var(--sq-dark)}
 .square.white{color:var(--piece-white);text-shadow:0 1px 2px var(--piece-outline),1px 0 var(--piece-outline),-1px 0 var(--piece-outline)}
 .square.black{color:var(--piece-black)}
+.square.last{background-image:linear-gradient(var(--hl-last),var(--hl-last))}
 .square.selected{background:var(--hl-select)}
 .square.target:after{content:"";width:20%;height:20%;border-radius:50%;background:var(--target-dot);position:absolute}
 .square.target:has(span):after{width:86%;height:86%;background:transparent;border:4px solid var(--target-ring)}
