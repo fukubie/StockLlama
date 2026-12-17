@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,9 +30,11 @@ const drillLoss = 120
 // pattern counts as a habit rather than a single example.
 const habitMin = 2
 
-// Limits for a saved or imported profile. maxPuzzles matches what buildProfile
-// keeps; maxPositions is far above what 200 games can produce.
+// buildProfile keeps the keepPuzzles largest-loss drills. maxPuzzles is the
+// import limit and stays at 64 so profiles exported by v0.1.0 still load;
+// maxPositions is far above what 200 games can produce.
 const (
+	keepPuzzles  = 50
 	maxPuzzles   = 64
 	maxPositions = 50000
 )
@@ -692,7 +695,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			}
 			p.Analysed++
 			p.Loss += loss
-			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < maxPuzzles {
+			if loss >= drillLoss && b.Move != "" {
 				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String()})
 			}
 			done++
@@ -701,6 +704,8 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			}
 		}
 	}
+	slices.SortStableFunc(p.Puzzles, func(x, y puzzle) int { return cmp.Compare(y.Loss, x.Loss) })
+	p.Puzzles = p.Puzzles[:min(len(p.Puzzles), keepPuzzles)]
 	if p.Games == 0 {
 		return nil, fmt.Errorf("no standard games found for %s; match the PGN White or Black name", username)
 	}

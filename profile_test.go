@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,49 @@ func TestDelayedMateDrill(t *testing.T) {
 				t.Fatalf("%+v %v", p, err)
 			}
 		})
+	}
+}
+func TestKeepsLargestDrills(t *testing.T) {
+	// Three games with different first moves, so no position repeats and the
+	// cache never skips an engine call. The target plays Black.
+	var games []rawGame
+	for i, first := range []string{"a3", "b3", "c3"} {
+		g := chess.NewGame()
+		if err := g.MoveStr(first); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; len(g.Moves()) < 50 && g.Outcome() == chess.NoOutcome; j++ {
+			moves := g.ValidMoves()
+			if err := g.Move(moves[(i+j*7)%len(moves)]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		games = append(games, rawGame{PGN: "[White \"Other\"]\n[Black \"Target\"]\n\n" + g.String()})
+	}
+	// Losses are shuffled, so game order differs from loss order.
+	var values []evaluation
+	var losses []int
+	for i := range 72 {
+		loss := drillLoss + (i*37)%72*10
+		losses = append(losses, loss)
+		values = append(values, evaluation{CP: 0, Move: "e2e4"}, evaluation{CP: loss, Move: "e2e4"})
+	}
+	e := &fakeEngine{values: values}
+	p, err := buildProfile(context.Background(), games, "Target", e, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Analysed <= keepPuzzles || len(e.values) != 2*(72-p.Analysed) {
+		t.Fatalf("analysed %d moves with %d values left", p.Analysed, len(e.values))
+	}
+	slices.SortFunc(losses[:p.Analysed], func(x, y int) int { return y - x })
+	if len(p.Puzzles) != keepPuzzles {
+		t.Fatalf("kept %d drills, want %d", len(p.Puzzles), keepPuzzles)
+	}
+	for i, q := range p.Puzzles {
+		if q.Loss != losses[i] {
+			t.Fatalf("drill %d has loss %d, want %d", i, q.Loss, losses[i])
+		}
 	}
 }
 func TestBadTrainingInput(t *testing.T) {
