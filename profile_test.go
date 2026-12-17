@@ -775,3 +775,32 @@ func TestProfileSite(t *testing.T) {
 		})
 	}
 }
+func TestPatternCount(t *testing.T) {
+	p := &profile{Puzzles: []puzzle{
+		{Phase: "opening", Kind: "blunder"},
+		{Phase: "opening", Kind: "mistake"},
+		{Phase: "middlegame", Kind: "blunder"},
+		{Phase: "endgame", Kind: "blunder"},
+		{},
+	}}
+	for _, tc := range []struct {
+		name        string
+		phase, kind string
+		want        int
+	}{
+		{"phase only", "opening", "", 2},
+		{"kind only", "", "blunder", 3},
+		{"both", "opening", "blunder", 1},
+		{"both no match", "endgame", "mistake", 0},
+		{"neither matches all", "", "", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := patternCount(p, tc.phase, tc.kind); got != tc.want {
+				t.Errorf("patternCount(p, %q, %q) = %d, want %d", tc.phase, tc.kind, got, tc.want)
+			}
+		})
+	}
+	if habitMin != 2 {
+		t.Errorf("habitMin = %d, want 2", habitMin)
+	}
+}

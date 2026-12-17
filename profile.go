@@ -25,6 +25,10 @@ import (
 // drillLoss is the centipawn loss at or above which a move is saved as a drill.
 const drillLoss = 120
 
+// habitMin is the number of matching saved mistakes at or above which a
+// pattern counts as a habit rather than a single example.
+const habitMin = 2
+
 // Limits for a saved or imported profile. maxPuzzles matches what buildProfile
 // keeps; maxPositions is far above what 200 games can produce.
 const (
@@ -37,6 +41,8 @@ type puzzle struct {
 	Best   string `json:"best_move"`
 	Loss   int    `json:"loss_cp"`
 	Played string `json:"played"`
+	Phase  string `json:"phase,omitempty"`
+	Kind   string `json:"kind,omitempty"`
 }
 type profile struct {
 	Version  int                       `json:"version"`
@@ -687,7 +693,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Analysed++
 			p.Loss += loss
 			if loss >= drillLoss && b.Move != "" && len(p.Puzzles) < maxPuzzles {
-				p.Puzzles = append(p.Puzzles, puzzle{after.String(), b.Move, loss, move.String()})
+				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String()})
 			}
 			done++
 			if progress != nil {
@@ -724,6 +730,19 @@ func chooseMove(pos *chess.Position, p *profile, e analyser) (*chess.Move, strin
 	}
 	m, err := legalMove(pos, v.Move)
 	return m, "Stockfish fallback", err
+}
+
+// patternCount counts the saved mistakes that match the given phase and
+// kind. An empty argument matches any value, so patternCount(p, "", "")
+// counts every saved mistake.
+func patternCount(p *profile, phase, kind string) int {
+	n := 0
+	for _, q := range p.Puzzles {
+		if (phase == "" || q.Phase == phase) && (kind == "" || q.Kind == kind) {
+			n++
+		}
+	}
+	return n
 }
 func report(p *profile) string {
 	names := make([]string, 0, len(p.Openings))
