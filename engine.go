@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,6 +205,20 @@ func mateScore(n int) int {
 // stay well below 9000, so they never count as mate scores.
 func isMateScore(cp int) bool {
 	return cp >= 9000 || cp <= -9000
+}
+
+// winPct turns a centipawn score from the side to move's point of view into a
+// win chance from 0 to 100, using the Lichess formula. Mate scores return
+// exactly 100 or 0.
+func winPct(cp int) float64 {
+	if isMateScore(cp) {
+		if cp > 0 {
+			return 100
+		}
+		return 0
+	}
+	cp = min(max(cp, -1000), 1000)
+	return 50 + 50*(2/(1+math.Exp(-0.00368208*float64(cp)))-1)
 }
 
 // mateDistance is the inverse of mateScore. It returns the number of moves to
