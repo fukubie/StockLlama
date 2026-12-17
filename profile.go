@@ -30,6 +30,37 @@ const drillLoss = 120
 // pattern counts as a habit rather than a single example.
 const habitMin = 2
 
+// mistakeKinds lists every kind a saved mistake can have, in the order
+// mistakeKind checks them; blunder is the fallback.
+var mistakeKinds = []string{"missed_mate", "allowed_mate", "hanging_piece", "bad_trade", "material_loss", "missed_tactic", "lost_advantage", "blunder"}
+
+// mistakeKind names the kind of error move was. a scores before, with the
+// player to move and a.Move their best move; b scores after, with the
+// opponent to move and b.Move their best reply. An empty or illegal best
+// move counts as no capture and no check.
+func mistakeKind(before, after *chess.Position, move *chess.Move, a, b evaluation) string {
+	captures := func(m *chess.Move) bool { return m != nil && (m.HasTag(chess.Capture) || m.HasTag(chess.EnPassant)) }
+	best, _ := legalMove(before, a.Move)
+	reply, _ := legalMove(after, b.Move)
+	switch {
+	case mateDistance(a.CP) > 0:
+		return "missed_mate"
+	case mateDistance(b.CP) > 0:
+		return "allowed_mate"
+	case captures(reply) && reply.S2() == move.S2() && !captures(move):
+		return "hanging_piece"
+	case captures(reply) && reply.S2() == move.S2():
+		return "bad_trade"
+	case captures(reply):
+		return "material_loss"
+	case best != nil && (captures(best) || best.HasTag(chess.Check)) && best.String() != move.String():
+		return "missed_tactic"
+	case a.CP >= 200 && -b.CP < 100:
+		return "lost_advantage"
+	}
+	return "blunder"
+}
+
 // buildProfile keeps the keepPuzzles largest-loss drills. maxPuzzles is the
 // import limit and stays at 64 so profiles exported by v0.1.0 still load;
 // maxPositions is far above what 200 games can produce.
@@ -696,7 +727,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Analysed++
 			p.Loss += loss
 			if loss >= drillLoss && b.Move != "" {
-				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String()})
+				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String(), Kind: mistakeKind(before, after, move, a, b)})
 			}
 			done++
 			if progress != nil {
