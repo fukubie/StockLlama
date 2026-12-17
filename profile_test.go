@@ -848,3 +848,50 @@ func TestPatternCount(t *testing.T) {
 		t.Errorf("habitMin = %d, want 2", habitMin)
 	}
 }
+func TestMistakeKind(t *testing.T) {
+	const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	const afterD5 = "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2"
+	const scandi = "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2"
+	for _, tc := range []struct {
+		name, fen, played string
+		a, b              evaluation
+	}{
+		{"missed_mate", start, "e2e4", evaluation{CP: mateScore(2), Move: "d2d4"}, evaluation{CP: 0}},
+		{"allowed_mate", start, "f2f3", evaluation{CP: 0, Move: "e2e4"}, evaluation{CP: mateScore(2), Move: "e7e5"}},
+		{"hanging_piece", afterD5, "e2e4", evaluation{CP: 0, Move: "d2d4"}, evaluation{CP: 150, Move: "d5e4"}},
+		{"bad_trade", scandi, "e4d5", evaluation{CP: 0, Move: "b1c3"}, evaluation{CP: 150, Move: "d8d5"}},
+		{"material_loss", scandi, "a2a3", evaluation{CP: 0, Move: "e4d5"}, evaluation{CP: 150, Move: "d5e4"}},
+		{"missed_tactic", scandi, "g1f3", evaluation{CP: 50, Move: "e4d5"}, evaluation{CP: 100, Move: "g8f6"}},
+		{"lost_advantage", start, "e2e4", evaluation{CP: 300, Move: "g1f3"}, evaluation{CP: 0, Move: "e7e5"}},
+		{"blunder", start, "e2e4", evaluation{CP: 0, Move: "g1f3"}, evaluation{CP: 200, Move: "e7e5"}},
+		{"blunder", start, "e2e4", evaluation{CP: 0, Move: "zz"}, evaluation{CP: 200, Move: "e2e4"}},
+		{"blunder", start, "e2e4", evaluation{CP: 0}, evaluation{CP: 200}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := gameAt(tc.fen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := g.Position()
+			move, err := legalMove(before, tc.played)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mistakeKind(before, before.Update(move), move, tc.a, tc.b); got != tc.name {
+				t.Fatalf("got %s, want %s", got, tc.name)
+			}
+		})
+	}
+}
+func TestDrillsHaveMistakeKind(t *testing.T) {
+	// Black plays 1...d5 and White's best reply takes the pawn that moved.
+	raw := strings.Split(demo, "1. e4")[0] + "1. e4 d5 1-0"
+	e := &fakeEngine{values: []evaluation{{CP: 20, Move: "e7e5"}, {CP: 200, Move: "e4d5"}}}
+	p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Other", e, nil)
+	if err != nil || len(p.Puzzles) != 1 || e.calls != 2 {
+		t.Fatalf("%+v %v %d", p, err, e.calls)
+	}
+	if k := p.Puzzles[0].Kind; k != "hanging_piece" || !slices.Contains(mistakeKinds, k) {
+		t.Fatalf("drill kind %q", k)
+	}
+}
