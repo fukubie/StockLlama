@@ -222,6 +222,55 @@ func TestLearnSite(t *testing.T) {
 		})
 	}
 }
+
+// Most players have fewer public games than the limit: learning still builds a
+// profile from what there is, and no games at all gives a clear message.
+func TestLearnFewerGamesThanLimit(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	for _, site := range []string{"chesscom", "lichess"} {
+		for _, n := range []int{3, 0} {
+			t.Run(fmt.Sprintf("%s/%d games", site, n), func(t *testing.T) {
+				useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					body := strings.Repeat(demo+"\n\n", n)
+					if r.URL.Host == "api.chess.com" {
+						var games []string
+						for range n {
+							games = append(games, `{"pgn":`+strconv.Quote(demo)+`,"end_time":1}`)
+						}
+						body = `{"games":[` + strings.Join(games, ",") + `]}`
+						if strings.HasSuffix(r.URL.Path, "/archives") {
+							body = `{"archives":["https://api.chess.com/pub/player/target/games/2026/01"]}`
+						}
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+				}))
+				a := newApp(t.TempDir())
+				if n == 0 {
+					code, data := request(t, a, "POST", "/api/preview", map[string]string{"username": "Target", "site": site})
+					if code != 400 || !strings.Contains(string(data), "no recent standard games found") {
+						t.Fatalf("preview = %d %s, want 400 with a clear message", code, data)
+					}
+				}
+				code, data := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "site": site, "limit": 50})
+				if code != 200 {
+					t.Fatal(code, string(data))
+				}
+				j := waitJob(t, a)
+				if n == 0 {
+					if j.Error != "no recent standard games found" || a.current != nil {
+						t.Fatalf("job = %+v, want a clear no-games error", j)
+					}
+					return
+				}
+				if j.Error != "" || a.current == nil || a.current.Games != n {
+					t.Fatalf("job = %+v, want a profile of %d games", j, n)
+				}
+			})
+		}
+	}
+}
 func TestUnknownSiteEndpoints(t *testing.T) {
 	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected request to %s", r.URL)
