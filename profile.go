@@ -727,7 +727,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Analysed++
 			p.Loss += loss
 			if loss >= drillLoss && b.Move != "" {
-				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String(), Kind: mistakeKind(before, after, move, a, b)})
+				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b)})
 			}
 			done++
 			if progress != nil {
@@ -745,6 +745,26 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 	}
 	return p, nil
 }
+
+// gamePhase names the part of the game a move at this ply came from.
+// pos is the position after the move.
+func gamePhase(ply int, pos *chess.Position) string {
+	if ply < 24 {
+		return "opening"
+	}
+	pieces := 0
+	for _, pc := range pos.Board().SquareMap() {
+		switch pc.Type() {
+		case chess.Queen, chess.Rook, chess.Bishop, chess.Knight:
+			pieces++
+		}
+	}
+	if pieces <= 6 {
+		return "endgame"
+	}
+	return "middlegame"
+}
+
 func chooseMove(pos *chess.Position, p *profile, e analyser) (*chess.Move, string, error) {
 	counts := p.Moves[key(pos)]
 	total := 0

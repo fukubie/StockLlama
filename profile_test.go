@@ -210,6 +210,40 @@ func TestKeepsLargestDrills(t *testing.T) {
 		if q.Loss != losses[i] {
 			t.Fatalf("drill %d has loss %d, want %d", i, q.Loss, losses[i])
 		}
+		if q.Phase != "opening" && q.Phase != "middlegame" && q.Phase != "endgame" {
+			t.Fatalf("drill %d has phase %q", i, q.Phase)
+		}
+	}
+}
+func TestGamePhase(t *testing.T) {
+	for _, tc := range []struct {
+		name, fen string
+		ply       int
+		want      string
+	}{
+		{"start position", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 0, "opening"},
+		{"middlegame past ply 24", "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 13", 24, "middlegame"},
+		{"king and pawn ending", "8/5k2/4p3/8/3P4/8/5K2/8 w - - 0 40", 78, "endgame"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := gameAt(tc.fen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := gamePhase(tc.ply, g.Position()); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+func TestLoadsProfileWithoutPhase(t *testing.T) {
+	var p profile
+	old := `{"version":1,"username":"Target","games":1,"moves":{},"openings":{},"record":{},"puzzles":[{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1","best_move":"e7e5","loss_cp":300,"played":"e2e4"}]}`
+	if err := json.Unmarshal([]byte(old), &p); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateProfile(&p); err != nil || p.Puzzles[0].Phase != "" {
+		t.Fatal(err, p.Puzzles[0].Phase)
 	}
 }
 func TestBadTrainingInput(t *testing.T) {
