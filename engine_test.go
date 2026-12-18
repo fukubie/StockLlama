@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -142,6 +143,32 @@ func TestMateHelpers(t *testing.T) {
 				t.Errorf("mateDistance(%d) = %d, want %d", tt.cp, got, tt.wantDistance)
 			}
 		})
+	}
+}
+
+func TestWinPct(t *testing.T) {
+	tests := []struct {
+		name string
+		cp   int
+		want float64
+	}{
+		{"even", 0, 50},
+		{"up 800", 800, 95.0},
+		{"down 800", -800, 5.0},
+		{"mate in 3", mateScore(3), 100},
+		{"mated in 3", mateScore(-3), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := winPct(tt.cp); math.Abs(got-tt.want) > 0.1 {
+				t.Errorf("winPct(%d) = %.2f, want about %.1f", tt.cp, got, tt.want)
+			}
+		})
+	}
+	for _, x := range []int{0, 50, 300, 999, 1500} {
+		if got := winPct(x) + winPct(-x); math.Abs(got-100) > 1e-9 {
+			t.Errorf("winPct(%d) + winPct(%d) = %v, want 100", x, -x, got)
+		}
 	}
 }
 
