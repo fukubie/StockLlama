@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,6 +170,31 @@ func TestDelayedMateDrill(t *testing.T) {
 		})
 	}
 }
+func TestDrillWinDrop(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int // both from the target's side
+		saved         bool
+		drop          int
+	}{
+		{"still winning", 800, 500, false, 0},
+		{"equal to losing", 0, -200, true, 18},
+		{"much longer mate", mateScore(2), mateScore(9), true, drillDrop},
+		{"allowed mate", 0, mateScore(-2), true, 50},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
+			e := &fakeEngine{values: []evaluation{{CP: tc.before, Move: "e2e4"}, {CP: -tc.after, Move: "e7e5"}}}
+			p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", e, nil)
+			if err != nil || (len(p.Puzzles) == 1) != tc.saved {
+				t.Fatalf("%+v %v", p, err)
+			}
+			if tc.saved && p.Puzzles[0].WinDrop != tc.drop {
+				t.Fatalf("win drop = %d, want %d", p.Puzzles[0].WinDrop, tc.drop)
+			}
+		})
+	}
+}
 func TestKeepsLargestDrills(t *testing.T) {
 	// Three games with different first moves, so no position repeats and the
 	// cache never skips an engine call. The target plays Black.
@@ -186,13 +212,15 @@ func TestKeepsLargestDrills(t *testing.T) {
 		}
 		games = append(games, rawGame{PGN: "[White \"Other\"]\n[Black \"Target\"]\n\n" + g.String()})
 	}
-	// Losses are shuffled, so game order differs from loss order.
+	// Losses are shuffled and half the moves start from +200, so game order,
+	// loss order and win drop order all differ.
 	var values []evaluation
-	var losses []int
+	var drops []int
 	for i := range 72 {
-		loss := drillLoss + (i*37)%72*10
-		losses = append(losses, loss)
-		values = append(values, evaluation{CP: 0, Move: "e2e4"}, evaluation{CP: loss, Move: "e2e4"})
+		before := i % 2 * 200
+		after := before - 120 - (i*37)%72*10
+		drops = append(drops, int(math.Round(winPct(before)-winPct(after))))
+		values = append(values, evaluation{CP: before, Move: "e2e4"}, evaluation{CP: -after, Move: "e2e4"})
 	}
 	e := &fakeEngine{values: values}
 	p, err := buildProfile(context.Background(), games, "Target", e, nil)
@@ -202,13 +230,13 @@ func TestKeepsLargestDrills(t *testing.T) {
 	if p.Analysed <= keepPuzzles || len(e.values) != 2*(72-p.Analysed) {
 		t.Fatalf("analysed %d moves with %d values left", p.Analysed, len(e.values))
 	}
-	slices.SortFunc(losses[:p.Analysed], func(x, y int) int { return y - x })
+	slices.SortFunc(drops[:p.Analysed], func(x, y int) int { return y - x })
 	if len(p.Puzzles) != keepPuzzles {
 		t.Fatalf("kept %d drills, want %d", len(p.Puzzles), keepPuzzles)
 	}
 	for i, q := range p.Puzzles {
-		if q.Loss != losses[i] {
-			t.Fatalf("drill %d has loss %d, want %d", i, q.Loss, losses[i])
+		if q.WinDrop != drops[i] {
+			t.Fatalf("drill %d has win drop %d, want %d", i, q.WinDrop, drops[i])
 		}
 		if q.Phase != "opening" && q.Phase != "middlegame" && q.Phase != "endgame" {
 			t.Fatalf("drill %d has phase %q", i, q.Phase)
@@ -360,7 +388,11 @@ func TestProfileValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		edit func(*profile)
-	}{{"version", func(p *profile) { p.Version = 2 }}, {"path traversal", func(p *profile) { p.Username = "../bad" }}, {"negative count", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e4"] = -1 }}, {"illegal move", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e5"] = 1 }}, {"bad FEN", func(p *profile) { p.Moves["bad"] = map[string]int{} }}, {"bad drill", func(p *profile) { p.Puzzles = []puzzle{{FEN: "bad", Best: "e2e4"}} }}, {"unknown drill opening", func(p *profile) {
+	}{{"version", func(p *profile) { p.Version = 2 }}, {"path traversal", func(p *profile) { p.Username = "../bad" }}, {"negative count", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e4"] = -1 }}, {"illegal move", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e5"] = 1 }}, {"bad FEN", func(p *profile) { p.Moves["bad"] = map[string]int{} }}, {"bad drill", func(p *profile) { p.Puzzles = []puzzle{{FEN: "bad", Best: "e2e4"}} }}, {"negative win drop", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", WinDrop: -1}}
+	}}, {"win drop over 100", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", WinDrop: 101}}
+	}}, {"unknown drill opening", func(p *profile) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Opening: "Sicilian Defense"}}
 	}}} {
 		t.Run(tc.name, func(t *testing.T) {
