@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"regexp"
@@ -23,7 +24,10 @@ import (
 	"github.com/notnil/chess"
 )
 
-// drillLoss is the centipawn loss at or above which a move is saved as a drill.
+// drillDrop is the win % drop at or above which a move is saved as a drill.
+const drillDrop = 10
+
+// drillLoss is the least centipawn loss recorded when a forced mate gets much longer.
 const drillLoss = 120
 
 // habitMin is the number of matching saved mistakes at or above which a
@@ -61,7 +65,7 @@ func mistakeKind(before, after *chess.Position, move *chess.Move, a, b evaluatio
 	return "blunder"
 }
 
-// buildProfile keeps the keepPuzzles largest-loss drills. maxPuzzles is the
+// buildProfile keeps the keepPuzzles drills with the largest win % drop. maxPuzzles is the
 // import limit and stays at 64 so profiles exported by v0.1.0 still load;
 // maxPositions is far above what 200 games can produce.
 const (
@@ -71,12 +75,13 @@ const (
 )
 
 type puzzle struct {
-	FEN    string `json:"fen"`
-	Best   string `json:"best_move"`
-	Loss   int    `json:"loss_cp"`
-	Played string `json:"played"`
-	Phase  string `json:"phase,omitempty"`
-	Kind   string `json:"kind,omitempty"`
+	FEN     string `json:"fen"`
+	Best    string `json:"best_move"`
+	Loss    int    `json:"loss_cp"`
+	WinDrop int    `json:"win_drop,omitempty"` // win % points lost; 0 in older saves
+	Played  string `json:"played"`
+	Phase   string `json:"phase,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 }
 type profile struct {
 	Version  int                       `json:"version"`
@@ -585,6 +590,9 @@ func validateProfile(p *profile) error {
 		if _, e = legalMove(g.Position(), q.Best); e != nil {
 			return fmt.Errorf("invalid drill solution")
 		}
+		if q.WinDrop < 0 || q.WinDrop > 100 {
+			return fmt.Errorf("invalid drill win drop")
+		}
 	}
 	return nil
 }
@@ -721,13 +729,16 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 				}
 			}
 			loss := max(0, a.CP+b.CP) // Each UCI score is relative to the side to move; turns changed.
+			drop := max(0, int(math.Round(winPct(a.CP)-winPct(-b.CP))))
 			if was, now := mateDistance(a.CP), -mateDistance(b.CP); was > 0 && now-was >= 3 {
-				loss = max(loss, drillLoss) // A forced mate got much longer.
+				// A forced mate got much longer; both mates score 100 %.
+				loss = max(loss, drillLoss)
+				drop = max(drop, drillDrop)
 			}
 			p.Analysed++
 			p.Loss += loss
-			if loss >= drillLoss && b.Move != "" {
-				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b)})
+			if drop >= drillDrop && b.Move != "" {
+				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, WinDrop: drop, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b)})
 			}
 			done++
 			if progress != nil {
@@ -735,7 +746,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			}
 		}
 	}
-	slices.SortStableFunc(p.Puzzles, func(x, y puzzle) int { return cmp.Compare(y.Loss, x.Loss) })
+	slices.SortStableFunc(p.Puzzles, func(x, y puzzle) int { return cmp.Compare(y.WinDrop, x.WinDrop) })
 	p.Puzzles = p.Puzzles[:min(len(p.Puzzles), keepPuzzles)]
 	if p.Games == 0 {
 		return nil, fmt.Errorf("no standard games found for %s; match the PGN White or Black name", username)
