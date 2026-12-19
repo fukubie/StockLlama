@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/notnil/chess"
@@ -54,4 +56,25 @@ func positionAdvice(p *profile, pos *chess.Position, e analyser) (string, error)
 		return note + fmt.Sprintf(" Study %d saved mistakes from %s before playing them", len(p.Puzzles), p.Username), nil
 	}
 	return note + " No matching mistake was found in the saved sample", nil
+}
+
+// moveToken has no word boundaries so _Nf3_ is caught, and it accepts 0-0 so that spelling is rejected
+var moveToken = regexp.MustCompile(`[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](=[QRBN])?|[O0]-[O0](-[O0])?`)
+
+// movesOK reports whether every move named in reply is legal in pos and listed in allowed as SAN.
+// A bare square counts as a pawn move. Check and mate marks are ignored.
+func movesOK(reply string, pos *chess.Position, allowed []string) bool {
+	verified := map[string]bool{}
+	for _, m := range pos.ValidMoves() {
+		san := (chess.AlgebraicNotation{}).Encode(pos, m)
+		if slices.Contains(allowed, san) {
+			verified[strings.TrimRight(san, "+#")] = true
+		}
+	}
+	for _, token := range moveToken.FindAllString(reply, -1) {
+		if !verified[token] {
+			return false
+		}
+	}
+	return true
 }
