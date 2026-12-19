@@ -38,6 +38,18 @@ const habitMin = 2
 // mistakeKind checks them; blunder is the fallback.
 var mistakeKinds = []string{"missed_mate", "allowed_mate", "hanging_piece", "bad_trade", "material_loss", "missed_tactic", "lost_advantage", "blunder"}
 
+// kindNames gives each of mistakeKinds in plain English.
+var kindNames = map[string]string{
+	"missed_mate":    "missed mates",
+	"allowed_mate":   "allowed mates",
+	"hanging_piece":  "hung pieces",
+	"bad_trade":      "bad trades",
+	"material_loss":  "material losses",
+	"missed_tactic":  "missed tactics",
+	"lost_advantage": "lost advantages",
+	"blunder":        "blunders",
+}
+
 // mistakeKind names the kind of error move was. a scores before, with the
 // player to move and a.Move their best move; b scores after, with the
 // opponent to move and b.Move their best reply. An empty or illegal best
@@ -82,6 +94,7 @@ type puzzle struct {
 	Played  string `json:"played"`
 	Phase   string `json:"phase,omitempty"`
 	Kind    string `json:"kind,omitempty"`
+	Opening string `json:"opening,omitempty"`
 }
 type profile struct {
 	Version  int                       `json:"version"`
@@ -593,6 +606,9 @@ func validateProfile(p *profile) error {
 		if q.WinDrop < 0 || q.WinDrop > 100 {
 			return fmt.Errorf("invalid drill win drop")
 		}
+		if _, ok := p.Openings[q.Opening]; q.Opening != "" && !ok {
+			return fmt.Errorf("unknown drill opening")
+		}
 	}
 	return nil
 }
@@ -738,7 +754,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Analysed++
 			p.Loss += loss
 			if drop >= drillDrop && b.Move != "" {
-				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, WinDrop: drop, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b)})
+				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, WinDrop: drop, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b), Opening: opening})
 			}
 			done++
 			if progress != nil {
@@ -811,17 +827,70 @@ func patternCount(p *profile, phase, kind string) int {
 	}
 	return n
 }
-func report(p *profile) string {
-	names := make([]string, 0, len(p.Openings))
-	for s := range p.Openings {
+
+// byCount returns the names in counts, highest count first and ties in
+// alphabetical order.
+func byCount(counts map[string]int) []string {
+	names := make([]string, 0, len(counts))
+	for s := range counts {
 		names = append(names, s)
 	}
 	sort.Slice(names, func(i, j int) bool {
-		if p.Openings[names[i]] == p.Openings[names[j]] {
+		if counts[names[i]] == counts[names[j]] {
 			return names[i] < names[j]
 		}
-		return p.Openings[names[i]] > p.Openings[names[j]]
+		return counts[names[i]] > counts[names[j]]
 	})
+	return names
+}
+
+// leaks sums up the player's recurring mistakes as one headline and up to
+// three bullets. Both are empty when no pattern reaches habitMin.
+func leaks(p *profile) (headline string, bullets []string) {
+	phaseCounts := func(kind string) map[string]int {
+		counts := map[string]int{}
+		for _, phase := range []string{"opening", "middlegame", "endgame"} {
+			counts[phase] = patternCount(p, phase, kind)
+		}
+		return counts
+	}
+	phases := phaseCounts("")
+	if phase := byCount(phases)[0]; phases[phase] >= habitMin {
+		bullets = append(bullets, fmt.Sprintf("You lose the most points in the %s (%d/%d mistakes)", phase, phases[phase], len(p.Puzzles)))
+	}
+	kinds := map[string]int{}
+	for _, kind := range mistakeKinds {
+		kinds[kind] = patternCount(p, "", kind)
+	}
+	top := byCount(kinds)
+	for _, kind := range top[:2] {
+		if kinds[kind] >= habitMin {
+			bullets = append(bullets, fmt.Sprintf("%d mistakes were %s", kinds[kind], kindNames[kind]))
+		}
+	}
+	kind := top[0]
+	if kinds[kind] < habitMin {
+		return "", bullets
+	}
+	headline = strings.ToUpper(kindNames[kind][:1]) + kindNames[kind][1:]
+	phases = phaseCounts(kind)
+	if phase := byCount(phases)[0]; phases[phase] > 0 {
+		headline += " in the " + phase
+	}
+	openings := map[string]int{}
+	for _, q := range p.Puzzles {
+		if q.Kind == kind && q.Opening != "" && q.Opening != "Unclassified" {
+			openings[q.Opening]++
+		}
+	}
+	// Name an opening only when it has at least 40% of this kind of mistake.
+	if names := byCount(openings); len(names) > 0 && 10*openings[names[0]] >= 4*kinds[kind] {
+		headline += " with the " + names[0]
+	}
+	return headline, bullets
+}
+func report(p *profile) string {
+	names := byCount(p.Openings)
 	s := fmt.Sprintf("%s has %d studied games and %d saved mistakes\n", p.Username, p.Games, len(p.Puzzles))
 	if len(names) > 0 {
 		s += fmt.Sprintf("Prepare %s seen in %d games\n", names[0], p.Openings[names[0]])
