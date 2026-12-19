@@ -360,7 +360,9 @@ func TestProfileValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		edit func(*profile)
-	}{{"version", func(p *profile) { p.Version = 2 }}, {"path traversal", func(p *profile) { p.Username = "../bad" }}, {"negative count", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e4"] = -1 }}, {"illegal move", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e5"] = 1 }}, {"bad FEN", func(p *profile) { p.Moves["bad"] = map[string]int{} }}, {"bad drill", func(p *profile) { p.Puzzles = []puzzle{{FEN: "bad", Best: "e2e4"}} }}} {
+	}{{"version", func(p *profile) { p.Version = 2 }}, {"path traversal", func(p *profile) { p.Username = "../bad" }}, {"negative count", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e4"] = -1 }}, {"illegal move", func(p *profile) { p.Moves[key(chess.StartingPosition())]["e2e5"] = 1 }}, {"bad FEN", func(p *profile) { p.Moves["bad"] = map[string]int{} }}, {"bad drill", func(p *profile) { p.Puzzles = []puzzle{{FEN: "bad", Best: "e2e4"}} }}, {"unknown drill opening", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Opening: "Sicilian Defense"}}
+	}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := fixture(t)
 			tc.edit(p)
@@ -882,6 +884,72 @@ func TestPatternCount(t *testing.T) {
 		t.Errorf("habitMin = %d, want 2", habitMin)
 	}
 }
+func TestLeaks(t *testing.T) {
+	repeat := func(n int, q puzzle) []puzzle { return slices.Repeat([]puzzle{q}, n) }
+	const sicilian, french = "Sicilian Defense", "French Defense"
+	for _, tc := range []struct {
+		name     string
+		puzzles  []puzzle
+		headline string
+		bullets  []string
+	}{
+		{"no puzzles", nil, "", nil},
+		{"untagged", repeat(3, puzzle{}), "", nil},
+		{"mix", slices.Concat(
+			repeat(2, puzzle{Phase: "opening", Kind: "bad_trade", Opening: french}),
+			repeat(3, puzzle{Phase: "endgame", Kind: "missed_mate", Opening: french}),
+			repeat(1, puzzle{Phase: "endgame", Kind: "hanging_piece", Opening: french}),
+			repeat(4, puzzle{Phase: "middlegame", Kind: "hanging_piece", Opening: sicilian}),
+			repeat(1, puzzle{}),
+		), "Hung pieces in the middlegame with the Sicilian Defense", []string{
+			"You lose the most points in the endgame (4/11 mistakes)",
+			"5 mistakes were hung pieces",
+			"3 mistakes were missed mates",
+		}},
+		{"opening at 40%", slices.Concat(
+			repeat(2, puzzle{Kind: "blunder", Opening: sicilian}),
+			repeat(3, puzzle{Kind: "blunder", Opening: "Unclassified"}),
+		), "Blunders with the Sicilian Defense", []string{"5 mistakes were blunders"}},
+		{"opening below 40%", slices.Concat(
+			repeat(1, puzzle{Kind: "blunder", Opening: sicilian}),
+			repeat(2, puzzle{Kind: "blunder"}),
+		), "Blunders", []string{"3 mistakes were blunders"}},
+		{"share is of the top kind only", slices.Concat(
+			repeat(2, puzzle{Kind: "blunder", Opening: sicilian}),
+			repeat(1, puzzle{Kind: "missed_mate", Opening: french}),
+			repeat(4, puzzle{Opening: french}),
+		), "Blunders with the Sicilian Defense", []string{"2 mistakes were blunders"}},
+		{"unclassified opening", repeat(2, puzzle{Phase: "endgame", Kind: "hanging_piece", Opening: "Unclassified"}),
+			"Hung pieces in the endgame", []string{
+				"You lose the most points in the endgame (2/2 mistakes)",
+				"2 mistakes were hung pieces",
+			}},
+		{"ties", slices.Concat(
+			repeat(2, puzzle{Phase: "opening", Kind: "missed_mate", Opening: sicilian}),
+			repeat(1, puzzle{Phase: "opening", Kind: "bad_trade", Opening: sicilian}),
+			repeat(1, puzzle{Phase: "middlegame", Kind: "bad_trade", Opening: french}),
+			repeat(2, puzzle{Phase: "middlegame", Kind: "material_loss"}),
+		), "Bad trades in the middlegame with the French Defense", []string{
+			"You lose the most points in the middlegame (3/6 mistakes)",
+			"2 mistakes were bad trades",
+			"2 mistakes were material losses",
+		}},
+		{"each kind once", []puzzle{{Phase: "opening", Kind: "blunder"}, {Phase: "opening", Kind: "missed_mate"}},
+			"", []string{"You lose the most points in the opening (2/2 mistakes)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headline, bullets := leaks(&profile{Puzzles: tc.puzzles})
+			if headline != tc.headline || !slices.Equal(bullets, tc.bullets) {
+				t.Errorf("leaks = %q, %q, want %q, %q", headline, bullets, tc.headline, tc.bullets)
+			}
+		})
+	}
+	for _, kind := range mistakeKinds {
+		if kindNames[kind] == "" {
+			t.Errorf("no plain English name for %q", kind)
+		}
+	}
+}
 func TestMistakeKind(t *testing.T) {
 	const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 	const afterD5 = "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 2"
@@ -927,5 +995,8 @@ func TestDrillsHaveMistakeKind(t *testing.T) {
 	}
 	if k := p.Puzzles[0].Kind; k != "hanging_piece" || !slices.Contains(mistakeKinds, k) {
 		t.Fatalf("drill kind %q", k)
+	}
+	if o := p.Puzzles[0].Opening; o != "King's Pawn Game" || validateProfile(p) != nil {
+		t.Fatalf("drill opening %q", o)
 	}
 }
