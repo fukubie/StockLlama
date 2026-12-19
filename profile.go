@@ -612,6 +612,39 @@ func validateProfile(p *profile) error {
 	}
 	return nil
 }
+
+// openingFromECOURL reads the opening name from a Chess.com ECOUrl slug,
+// dropping the variation and move suffix (for example,
+// ".../Sicilian-Defense-Taimanov-Variation-5.Nc3-a6" gives "Sicilian Defense").
+func openingFromECOURL(raw string) string {
+	slug := strings.TrimSpace(raw)
+	slug = strings.TrimSuffix(slug, "/")
+	if i := strings.LastIndex(slug, "/"); i >= 0 {
+		slug = slug[i+1:]
+	}
+	var words []string
+	for _, word := range strings.Split(slug, "-") {
+		stop := false
+		if i := strings.Index(word, "..."); i >= 0 {
+			word, stop = word[:i], true
+		}
+		if i := strings.IndexFunc(word, func(r rune) bool { return r >= '0' && r <= '9' }); i >= 0 {
+			word, stop = word[:i], true
+		}
+		if word == "" {
+			break
+		}
+		words = append(words, word)
+		switch word {
+		case "Defense", "Opening", "Game", "Gambit", "System", "Attack":
+			return strings.Join(words, " ")
+		}
+		if stop {
+			break
+		}
+	}
+	return strings.Join(words, " ")
+}
 func buildProfile(ctx context.Context, games []rawGame, username string, e analyser, progress func(int, int)) (*profile, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("enter a valid target username")
@@ -694,13 +727,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			continue
 		}
 		p.Games++
-		opening := tags["Opening"]
-		if opening == "" {
-			opening = tags["ECO"]
-		}
-		if opening == "" {
-			opening = "Unclassified"
-		}
+		opening := cmp.Or(tags["Opening"], openingFromECOURL(tags["ECOUrl"]), tags["ECO"], "Unclassified")
 		p.Openings[opening]++
 		outcome := "unknown"
 		switch tags["Result"] {

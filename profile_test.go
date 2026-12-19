@@ -78,6 +78,37 @@ func TestColorsAndResults(t *testing.T) {
 		})
 	}
 }
+func TestOpeningFromECOURL(t *testing.T) {
+	for _, tc := range []struct{ url, want string }{
+		{"https://www.chess.com/openings/Sicilian-Defense-Taimanov-Variation-5.Nc3-a6-6.f4", "Sicilian Defense"},
+		{"https://www.chess.com/openings/London-System...5.Nbd2-cxd4", "London System"},
+		{"https://www.chess.com/openings/Caro-Kann-Defense-Two-Knights-Attack-3...dxe4", "Caro Kann Defense"},
+		{"https://www.chess.com/openings/Queens-Pawn-5.Nf3", "Queens Pawn"},
+		{"https://www.chess.com/openings/Reti...2.c4", "Reti"},
+		{"", ""},
+	} {
+		if got := openingFromECOURL(tc.url); got != tc.want {
+			t.Errorf("openingFromECOURL(%q) = %q, want %q", tc.url, got, tc.want)
+		}
+	}
+}
+func TestBuildProfileOpeningPreference(t *testing.T) {
+	const ecoURL = `[ECOUrl "https://www.chess.com/openings/Sicilian-Defense-Taimanov-Variation-5.Nc3-a6"]` + "\n"
+	for _, tc := range []struct{ name, tags, want string }{
+		{"opening first", "[Opening \"Named Opening\"]\n" + ecoURL + "[ECO \"B20\"]\n", "Named Opening"},
+		{"eco url second", ecoURL + "[ECO \"B20\"]\n", "Sicilian Defense"},
+		{"eco third", "[ECO \"B20\"]\n", "B20"},
+		{"unclassified last", "", "Unclassified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "[White \"Target\"]\n[Black \"Other\"]\n[Result \"1-0\"]\n" + tc.tags + "\n1. e4 c5 1-0"
+			p, e := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", nil, nil)
+			if e != nil || p.Openings[tc.want] != 1 {
+				t.Fatalf("openings %v, err %v, want %q", p.Openings, e, tc.want)
+			}
+		})
+	}
+}
 func TestLegalMoves(t *testing.T) {
 	for _, tc := range []struct {
 		input string
