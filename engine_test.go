@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -104,6 +105,92 @@ func TestAnalyseScoresMateByDistance(t *testing.T) {
 	}
 	if cp != 950 {
 		t.Errorf("cp 950 = %d, want 950", cp)
+	}
+}
+
+// multiPVEngine is a fake Stockfish with the given legal moves, best first. It
+// prints as many of them per depth as its current MultiPV value allows.
+type multiPVEngine struct {
+	legal   []string
+	multiPV int
+	dies    bool
+	lines   chan string
+}
+
+func (f *multiPVEngine) Close() error { return nil }
+func (f *multiPVEngine) Write(p []byte) (int, error) {
+	s := string(p)
+	fmt.Sscanf(s, "setoption name MultiPV value %d", &f.multiPV)
+	if !strings.HasPrefix(s, "go ") {
+		return len(p), nil
+	}
+	if f.dies {
+		close(f.lines)
+		return len(p), nil
+	}
+	n := min(f.multiPV, len(f.legal))
+	if n == 0 {
+		f.lines <- "info depth 0 score mate 0"
+		f.lines <- "bestmove (none)"
+		return len(p), nil
+	}
+	// The shallower depth ranks the same moves the other way round.
+	for i := range n {
+		f.lines <- fmt.Sprintf("info depth 9 multipv %d score cp %d pv %s a7a6", i+1, 90-i, f.legal[n-1-i])
+	}
+	f.lines <- "info depth 10 currmove a2a3 currmovenumber 1"
+	for i := range n {
+		f.lines <- fmt.Sprintf("info depth 10 multipv %d score cp %d pv %s a7a6", i+1, 50-i, f.legal[i])
+	}
+	f.lines <- "bestmove " + f.legal[0] + " ponder a7a6"
+	return len(p), nil
+}
+
+func TestTopMoves(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		legal, want []string
+	}{
+		{"best first", []string{"e2e4", "d2d4", "g1f3", "c2c4"}, []string{"e2e4", "d2d4", "g1f3"}},
+		{"fewer legal moves", []string{"g1h1", "g1h2"}, []string{"g1h1", "g1h2"}},
+		{"no legal moves", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &multiPVEngine{legal: tc.legal, multiPV: 1, lines: make(chan string, 32)}
+			e := &engine{in: f, lines: f.lines}
+			got, err := e.TopMoves("startpos", 10, 3)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("TopMoves = %q, %v, want %q", got, err, tc.want)
+			}
+			if f.multiPV != 1 {
+				t.Fatalf("MultiPV = %d after TopMoves, want 1", f.multiPV)
+			}
+			if len(tc.legal) == 0 {
+				return
+			}
+			// With MultiPV left above 1, the last score would belong to a worse move.
+			v, err := e.Analyse("startpos", 10)
+			if err != nil || v != (evaluation{CP: 50, Move: tc.legal[0]}) {
+				t.Fatalf("Analyse after TopMoves = %+v, %v", v, err)
+			}
+		})
+	}
+}
+
+func TestTopMovesResetsMultiPVOnError(t *testing.T) {
+	f := &multiPVEngine{multiPV: 1, dies: true, lines: make(chan string)}
+	e := &engine{in: f, lines: f.lines}
+	if got, err := e.TopMoves("startpos", 10, 3); err == nil || got != nil {
+		t.Fatalf("TopMoves = %q, %v, want an error and no moves", got, err)
+	}
+	if f.multiPV != 1 {
+		t.Fatalf("MultiPV = %d after a failed search, want 1", f.multiPV)
+	}
+}
+
+func TestTopMovesFailsWhenWriteFails(t *testing.T) {
+	if _, err := deadEngine(t).TopMoves("startpos", 10, 3); err == nil {
+		t.Fatal("TopMoves returned nil error after the write failed")
 	}
 }
 

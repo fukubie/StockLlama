@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -156,11 +157,58 @@ func (e *engine) until(want string) error {
 }
 func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 	result := evaluation{}
+	best, err := e.search(fen, ms, func(f []string) {
+		for i := 0; i+2 < len(f); i++ {
+			if f[i] == "score" {
+				n, _ := strconv.Atoi(f[i+2])
+				if f[i+1] == "mate" {
+					n = mateScore(n)
+				}
+				result.CP = n
+			}
+		}
+	})
+	result.Move = best
+	return result, err
+}
+
+// TopMoves returns up to n distinct UCI moves for the position, best first. It
+// returns fewer when fewer are legal, or when ms is too short to rank them all.
+// It takes about n times the work of Analyse, so use it for one position at a
+// time and never in a full-game scan. Like Analyse, it must not run at the same
+// time as another search on e.
+func (e *engine) TopMoves(fen string, ms, n int) ([]string, error) {
+	defer e.send("setoption name MultiPV value 1")
+	if err := e.send(fmt.Sprintf("setoption name MultiPV value %d", n)); err != nil {
+		return nil, err
+	}
+	var moves []string
+	_, err := e.search(fen, ms, func(f []string) {
+		k, pv := slices.Index(f, "multipv"), slices.Index(f, "pv")
+		if k < 0 || pv < k || pv+1 >= len(f) {
+			return
+		}
+		// Stockfish prints the whole list again each time, starting at multipv 1.
+		// Starting over there keeps moves from an older list out of the result.
+		if f[k+1] == "1" {
+			moves = nil
+		}
+		moves = append(moves, f[pv+1])
+	})
+	if err != nil {
+		return nil, err
+	}
+	return moves, nil
+}
+
+// search runs one search, passes the fields of each line before bestmove to
+// info, and returns the best move.
+func (e *engine) search(fen string, ms int, info func([]string)) (string, error) {
 	if err := e.send("position fen " + fen); err != nil {
-		return result, err
+		return "", err
 	}
 	if err := e.send(fmt.Sprintf("go movetime %d", ms)); err != nil {
-		return result, err
+		return "", err
 	}
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
@@ -168,24 +216,15 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 		select {
 		case line, ok := <-e.lines:
 			if !ok {
-				return result, fmt.Errorf("stockfish stopped unexpectedly")
+				return "", fmt.Errorf("stockfish stopped unexpectedly")
 			}
 			f := strings.Fields(line)
-			for i := 0; i+2 < len(f); i++ {
-				if f[i] == "score" {
-					n, _ := strconv.Atoi(f[i+2])
-					if f[i+1] == "mate" {
-						n = mateScore(n)
-					}
-					result.CP = n
-				}
-			}
 			if len(f) > 1 && f[0] == "bestmove" {
-				result.Move = f[1]
-				return result, nil
+				return f[1], nil
 			}
+			info(f)
 		case <-timer.C:
-			return result, fmt.Errorf("stockfish search timed out")
+			return "", fmt.Errorf("stockfish search timed out")
 		}
 	}
 }
