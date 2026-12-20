@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -968,6 +969,70 @@ func TestPlayGameChangedDuringSearch(t *testing.T) {
 	r := <-done
 	if r.code != 400 || !strings.Contains(string(r.body), "game changed") || len(a.game.Moves()) != 0 {
 		t.Fatal(r.code, string(r.body), len(a.game.Moves()))
+	}
+}
+
+func TestUndo(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		human chess.Color
+		moves []string
+		keep  int
+	}{
+		{"no moves", chess.White, nil, 0},
+		{"one full move", chess.White, []string{"e2e4", "e7e5"}, 0},
+		{"keeps earlier moves", chess.White, []string{"e2e4", "e7e5", "g1f3", "b8c6"}, 2},
+		{"black keeps the engine opening", chess.Black, []string{"e2e4"}, 1},
+		{"black full move", chess.Black, []string{"e2e4", "e7e5", "g1f3"}, 1},
+		{"human mates", chess.Black, []string{"f2f3", "e7e5", "g2g4", "d8h4"}, 3},
+		{"engine mates", chess.White, []string{"f2f3", "e7e5", "g2g4", "d8h4"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(t.TempDir())
+			a.human = tc.human
+			want := a.board("")
+			for i, uci := range tc.moves {
+				m, err := legalMove(a.game.Position(), uci)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.game.Move(m)
+				if i+1 == tc.keep {
+					want = a.board("")
+				}
+			}
+			code, data := request(t, a, "POST", "/api/undo", map[string]any{})
+			var got boardResponse
+			if code != 200 || json.Unmarshal(data, &got) != nil {
+				t.Fatal(code, string(data))
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("board = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestUndoDuringSearch(t *testing.T) {
+	e := &slowEngine{searching: make(chan struct{}), release: make(chan struct{})}
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return e, nil }
+	t.Cleanup(func() { startEngine = old })
+	a := newApp(t.TempDir())
+	p := fixture(t)
+	p.Moves = map[string]map[string]int{}
+	a.current = p
+	a.settings.Engine = "fake"
+	done := make(chan int, 1)
+	go func() {
+		code, _ := request(t, a, "POST", "/api/play", map[string]string{"move": "e4"})
+		done <- code
+	}()
+	<-e.searching
+	undo, _ := request(t, a, "POST", "/api/undo", map[string]any{})
+	e.release <- struct{}{}
+	if play := <-done; undo != 200 || play != 400 || len(a.game.Moves()) != 0 {
+		t.Fatal(undo, play, len(a.game.Moves()))
 	}
 }
 

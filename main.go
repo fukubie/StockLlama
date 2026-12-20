@@ -486,6 +486,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/games.pgn", a.handleGamesPGN)
 	mux.HandleFunc("POST /api/coach", a.handleCoach)
 	mux.HandleFunc("POST /api/play", a.handlePlay)
+	mux.HandleFunc("POST /api/undo", a.handleUndo)
 	mux.HandleFunc("POST /api/drill", a.handleDrill)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
