@@ -295,14 +295,33 @@ func TestGamePhase(t *testing.T) {
 		})
 	}
 }
-func TestLoadsProfileWithoutPhase(t *testing.T) {
-	var p profile
+func TestLoadsProfileWithoutTags(t *testing.T) {
 	old := `{"version":1,"username":"Target","games":1,"moves":{},"openings":{},"record":{},"puzzles":[{"fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1","best_move":"e7e5","loss_cp":300,"played":"e2e4"}]}`
-	if err := json.Unmarshal([]byte(old), &p); err != nil {
+	_, p, err := importData("old.json", []byte(old))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateProfile(&p); err != nil || p.Puzzles[0].Phase != "" {
-		t.Fatal(err, p.Puzzles[0].Phase)
+	if q := p.Puzzles[0]; q.Phase != "" || q.Kind != "" {
+		t.Fatalf("got phase %q and kind %q, want none", q.Phase, q.Kind)
+	}
+}
+func TestValidTagsRoundTrip(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	a.current.Puzzles = nil
+	for i, kind := range mistakeKinds {
+		a.current.Puzzles = append(a.current.Puzzles, puzzle{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: gamePhases[i%len(gamePhases)], Kind: kind})
+	}
+	status, data := request(t, a, "GET", "/api/export", nil)
+	if status != 200 {
+		t.Fatal(status, string(data))
+	}
+	_, p, err := importData("profile.json", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Puzzles, a.current.Puzzles) {
+		t.Fatalf("drills changed: got %+v, want %+v", p.Puzzles, a.current.Puzzles)
 	}
 }
 func TestBadTrainingInput(t *testing.T) {
@@ -425,6 +444,10 @@ func TestProfileValidation(t *testing.T) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", WinDrop: 101}}
 	}}, {"unknown drill opening", func(p *profile) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Opening: "Sicilian Defense"}}
+	}}, {"unknown drill phase", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: "lategame"}}
+	}}, {"unknown drill kind", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Kind: "mistake"}}
 	}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := fixture(t)

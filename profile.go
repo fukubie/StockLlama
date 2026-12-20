@@ -34,6 +34,9 @@ const drillLoss = 120
 // pattern counts as a habit rather than a single example.
 const habitMin = 2
 
+// gamePhases lists every phase gamePhase can return.
+var gamePhases = []string{"opening", "middlegame", "endgame"}
+
 // mistakeKinds lists every kind a saved mistake can have, in the order
 // mistakeKind checks them; blunder is the fallback.
 var mistakeKinds = []string{"missed_mate", "allowed_mate", "hanging_piece", "bad_trade", "material_loss", "missed_tactic", "lost_advantage", "blunder"}
@@ -609,6 +612,12 @@ func validateProfile(p *profile) error {
 		if _, ok := p.Openings[q.Opening]; q.Opening != "" && !ok {
 			return fmt.Errorf("unknown drill opening")
 		}
+		if q.Phase != "" && !slices.Contains(gamePhases, q.Phase) {
+			return fmt.Errorf("unknown drill phase")
+		}
+		if q.Kind != "" && !slices.Contains(mistakeKinds, q.Kind) {
+			return fmt.Errorf("unknown drill kind")
+		}
 	}
 	return nil
 }
@@ -876,7 +885,7 @@ func byCount(counts map[string]int) []string {
 func leaks(p *profile) (headline string, bullets []string) {
 	phaseCounts := func(kind string) map[string]int {
 		counts := map[string]int{}
-		for _, phase := range []string{"opening", "middlegame", "endgame"} {
+		for _, phase := range gamePhases {
 			counts[phase] = patternCount(p, phase, kind)
 		}
 		return counts
