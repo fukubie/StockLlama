@@ -101,6 +101,23 @@ type puzzle struct {
 	Seen    int    `json:"seen_count,omitempty"` // moves checked on this drill
 	Solved  bool   `json:"solved,omitempty"`
 }
+
+// nextDrill returns the first unsolved drill after i, wrapping around. When
+// every drill is solved it returns the one seen least, so practice continues.
+func nextDrill(p []puzzle, i int) int {
+	least := -1
+	for k := 1; k <= len(p); k++ {
+		j := (i + k) % len(p)
+		if !p[j].Solved {
+			return j
+		}
+		if least < 0 || p[j].Seen < p[least].Seen {
+			least = j
+		}
+	}
+	return least
+}
+
 type profile struct {
 	Version  int                       `json:"version"`
 	Username string                    `json:"username"`

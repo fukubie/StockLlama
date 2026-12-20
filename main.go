@@ -282,8 +282,11 @@ type drillResponse struct {
 	Legal   []string `json:"legal"`
 	Loss    int      `json:"loss"`
 	Message string   `json:"message"`
+	// Next is the index of the drill to show after this one.
+	Next int `json:"next"`
 	// Solution is only sent after a reveal or a correct answer.
-	Solution string `json:"solution,omitempty"`
+	Solution    string `json:"solution,omitempty"`
+	SolvedCount int    `json:"solved_count"`
 }
 type boardResponse struct {
 	Fen     string        `json:"fen"`

@@ -246,7 +246,12 @@ func (a *app) handleDrill(w http.ResponseWriter, r *http.Request) {
 		}
 		a.current = &p
 	}
-	result := drillResponse{Correct: correct, Fen: q.FEN, Legal: []string{}, Loss: q.Loss, Message: message}
+	result := drillResponse{Correct: correct, Fen: q.FEN, Legal: []string{}, Loss: q.Loss, Message: message, Next: nextDrill(a.current.Puzzles, in.Index)}
+	for _, d := range a.current.Puzzles {
+		if d.Solved {
+			result.SolvedCount++
+		}
+	}
 	for _, m := range g.ValidMoves() {
 		result.Legal = append(result.Legal, m.String())
 	}
