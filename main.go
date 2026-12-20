@@ -277,13 +277,16 @@ type stateResponse struct {
 // alphabetical order of their JSON keys so the output matches the map it
 // replaced, which encoding/json wrote with sorted keys.
 type drillResponse struct {
-	Correct bool     `json:"correct"`
-	Fen     string   `json:"fen"`
+	Correct bool   `json:"correct"`
+	Fen     string `json:"fen"`
+	// Kind and Phase are empty for drills saved before they were tagged.
+	Kind    string   `json:"kind,omitempty"`
 	Legal   []string `json:"legal"`
 	Loss    int      `json:"loss"`
 	Message string   `json:"message"`
 	// Next is the index of the drill to show after this one.
-	Next int `json:"next"`
+	Next  int    `json:"next"`
+	Phase string `json:"phase,omitempty"`
 	// Solution is only sent after a reveal or a correct answer.
 	Solution    string `json:"solution,omitempty"`
 	SolvedCount int    `json:"solved_count"`
