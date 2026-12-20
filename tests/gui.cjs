@@ -151,6 +151,13 @@ const path = require('node:path');
   await page.locator('#room').waitFor({ state: 'visible', timeout: 120000 });
   assert.equal(await page.locator('#homeStatus').textContent(), 'Ready 100%');
   assert.equal(await page.locator('#board button').count(), 64);
+  // Biggest leaks: hidden for a profile without tagged mistakes, shown above the facts for one with them (#314).
+  for (const id of ['#leaksTitle', '#leakHeadline', '#leaks']) assert.equal(await page.locator(id).isVisible(), false);
+  const leaks = ['You lose the most points in the middlegame (3/4 mistakes)', '3 mistakes were hung pieces'];
+  await page.evaluate(leaks => { state.profile = {...state.profile, headline:'Hung pieces in the middlegame', leaks}; openRoom(); }, leaks);
+  assert.equal(await page.locator('#leakHeadline').textContent(), 'Hung pieces in the middlegame');
+  assert.deepEqual(await page.locator('#leaks li').allTextContents(), leaks);
+  assert.equal(await page.locator('#leaksTitle').isVisible(), true);
   await scanA11y('room');
   // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
   const ringAfterTab = async from => { await page.locator(from).focus(); await page.keyboard.press('Tab'); return page.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return {square:e.classList.contains('square'), visible:e.matches(':focus-visible'), style:s.outlineStyle, width:s.outlineWidth, offset:s.outlineOffset}; }); };
@@ -242,7 +249,7 @@ const path = require('node:path');
   assert(percentages.every(p=>p>=0&&p<=100));
   assert.deepEqual(errors, []);
   assert.deepEqual(cspViolations, []);
-  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, coaching, export/import, mobile layout, accessibility' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
+  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
  } catch (e) {
   // Leave something to look at when CI fails: a screenshot of where it stopped
   // and the error next to the page it happened on.
