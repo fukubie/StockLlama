@@ -96,6 +96,8 @@ func TestBuildProfileOpeningPreference(t *testing.T) {
 	const ecoURL = `[ECOUrl "https://www.chess.com/openings/Sicilian-Defense-Taimanov-Variation-5.Nc3-a6"]` + "\n"
 	for _, tc := range []struct{ name, tags, want string }{
 		{"opening first", "[Opening \"Named Opening\"]\n" + ecoURL + "[ECO \"B20\"]\n", "Named Opening"},
+		{"lichess variation", "[Opening \"Polish Opening: King's Indian Variation\"]\n", "Polish Opening"},
+		{"lichess name without a variation", "[Opening \"Ruy Lopez\"]\n", "Ruy Lopez"},
 		{"eco url second", ecoURL + "[ECO \"B20\"]\n", "Sicilian Defense"},
 		{"eco third", "[ECO \"B20\"]\n", "B20"},
 		{"unclassified last", "", "Unclassified"},
@@ -677,7 +679,7 @@ func TestFetchLichessGames(t *testing.T) {
 	if e != nil || len(g) != 2 || g[0].PGN != demo {
 		t.Fatal(g, e)
 	}
-	wantQuery := "max=2&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false"
+	wantQuery := "max=2&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false&opening=true"
 	if path != "/api/games/user/Target_Name" || query != wantQuery || accept != "application/x-chess-pgn" {
 		t.Fatalf("path %q, query %q, Accept %q", path, query, accept)
 	}
@@ -823,6 +825,9 @@ func TestSyncLichess(t *testing.T) {
 	if path != "/api/games/user/Target_Name" || query != lichessQuery {
 		t.Fatalf("first sync path %q, query %q; want no since", path, query)
 	}
+	if !strings.Contains(query, "opening=true") {
+		t.Fatalf("first sync query %q, want opening=true", query)
+	}
 	// The overlap at since comes back and nothing new is added.
 	added, e = syncLichess(context.Background(), s.Client(), s.URL, dir, "Target_Name")
 	if e != nil || added != 0 {
@@ -831,6 +836,9 @@ func TestSyncLichess(t *testing.T) {
 	since := time.Date(2026, 10, 2, 8, 30, 15, 0, time.UTC).UnixMilli()
 	if want := lichessQuery + fmt.Sprintf("&since=%d", since); query != want {
 		t.Fatalf("second sync query %q, want %q", query, want)
+	}
+	if !strings.Contains(query, "opening=true") {
+		t.Fatalf("second sync query %q, want opening=true", query)
 	}
 }
 func TestSyncLichessErrors(t *testing.T) {

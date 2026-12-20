@@ -355,8 +355,9 @@ func fetchLichessGames(ctx context.Context, client *http.Client, base, username 
 	return games[:min(len(games), limit)], nil
 }
 
-// lichessQuery keeps Lichess imports to standard chess without clocks or evals.
-const lichessQuery = "perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false"
+// lichessQuery keeps Lichess imports to standard chess without clocks or evals,
+// and asks for the opening tag: without it Lichess games carry only an ECO code.
+const lichessQuery = "perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence&clocks=false&evals=false&opening=true"
 
 // syncLichess adds a player's Lichess games to their store: the whole history
 // the first time, then only games from the newest stored game on. Games at
@@ -630,6 +631,16 @@ func validateProfile(p *profile) error {
 // openingFromECOURL reads the opening name from a Chess.com ECOUrl slug,
 // dropping the variation and move suffix (for example,
 // ".../Sicilian-Defense-Taimanov-Variation-5.Nc3-a6" gives "Sicilian Defense").
+// openingName keeps the main opening a game was played in. Lichess writes
+// "Polish Opening: King's Indian Variation", and games in one opening should
+// count together towards the share of a player's games.
+func openingName(tag string) string {
+	if i := strings.IndexByte(tag, ':'); i >= 0 {
+		return strings.TrimSpace(tag[:i])
+	}
+	return tag
+}
+
 func openingFromECOURL(raw string) string {
 	slug := strings.TrimSpace(raw)
 	slug = strings.TrimSuffix(slug, "/")
@@ -741,7 +752,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			continue
 		}
 		p.Games++
-		opening := cmp.Or(tags["Opening"], openingFromECOURL(tags["ECOUrl"]), tags["ECO"], "Unclassified")
+		opening := cmp.Or(openingName(tags["Opening"]), openingFromECOURL(tags["ECOUrl"]), tags["ECO"], "Unclassified")
 		p.Openings[opening]++
 		outcome := "unknown"
 		switch tags["Result"] {
