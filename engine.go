@@ -173,9 +173,10 @@ func (e *engine) Analyse(fen string, ms int) (evaluation, error) {
 }
 
 // TopMoves returns up to n distinct UCI moves for the position, best first. It
-// returns fewer when fewer are legal. It takes about n times the work of
-// Analyse, so use it for one position at a time and never in a full-game scan.
-// Like Analyse, it must not run at the same time as another search on e.
+// returns fewer when fewer are legal, or when ms is too short to rank them all.
+// It takes about n times the work of Analyse, so use it for one position at a
+// time and never in a full-game scan. Like Analyse, it must not run at the same
+// time as another search on e.
 func (e *engine) TopMoves(fen string, ms, n int) ([]string, error) {
 	defer e.send("setoption name MultiPV value 1")
 	if err := e.send(fmt.Sprintf("setoption name MultiPV value %d", n)); err != nil {
