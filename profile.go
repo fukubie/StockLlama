@@ -874,6 +874,7 @@ func byCount(counts map[string]int) []string {
 // leaks sums up the player's recurring mistakes as one headline and up to
 // three bullets. Both are empty when no pattern reaches habitMin.
 func leaks(p *profile) (headline string, bullets []string) {
+	bullets = []string{} // JSON clients get [], not null
 	phaseCounts := func(kind string) map[string]int {
 		counts := map[string]int{}
 		for _, phase := range []string{"opening", "middlegame", "endgame"} {

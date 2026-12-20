@@ -142,6 +142,8 @@ func (a *app) closeEngine() {
 type profileSummaryResponse struct {
 	AnalysedMoves int            `json:"analysed_moves"`
 	Games         int            `json:"games"`
+	Headline      string         `json:"headline"`
+	Leaks         []string       `json:"leaks"`
 	Notes         string         `json:"notes"`
 	Openings      map[string]int `json:"openings"`
 	PuzzleCount   int            `json:"puzzle_count"`
@@ -153,5 +155,6 @@ func profileSummary(p *profile) *profileSummaryResponse {
 	if p == nil {
 		return nil
 	}
-	return &profileSummaryResponse{Username: p.Username, Games: p.Games, AnalysedMoves: p.Analysed, PuzzleCount: len(p.Puzzles), Openings: p.Openings, Record: p.Record, Notes: report(p)}
+	headline, bullets := leaks(p)
+	return &profileSummaryResponse{Username: p.Username, Games: p.Games, AnalysedMoves: p.Analysed, PuzzleCount: len(p.Puzzles), Openings: p.Openings, Record: p.Record, Notes: report(p), Headline: headline, Leaks: bullets}
 }
