@@ -274,6 +274,29 @@ func TestKeepsLargestDrills(t *testing.T) {
 		}
 	}
 }
+func TestNextDrill(t *testing.T) {
+	open, solved := puzzle{}, puzzle{Solved: true}
+	for _, tc := range []struct {
+		name    string
+		puzzles []puzzle
+		i, want int
+	}{
+		{"next unsolved", []puzzle{open, open, open}, 0, 1},
+		{"skips solved", []puzzle{open, solved, solved, open}, 0, 3},
+		{"wraps around", []puzzle{open, open, solved}, 1, 0},
+		{"only current unsolved", []puzzle{open, solved}, 0, 0},
+		{"all solved picks least seen", []puzzle{{Seen: 3, Solved: true}, {Seen: 1, Solved: true}, {Seen: 2, Solved: true}}, 1, 1},
+		{"all solved tie goes forward", []puzzle{{Seen: 1, Solved: true}, {Seen: 1, Solved: true}}, 0, 1},
+		{"single unsolved", []puzzle{open}, 0, 0},
+		{"single solved", []puzzle{solved}, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nextDrill(tc.puzzles, tc.i); got != tc.want {
+				t.Fatalf("nextDrill(%d) = %d, want %d", tc.i, got, tc.want)
+			}
+		})
+	}
+}
 func TestGamePhase(t *testing.T) {
 	for _, tc := range []struct {
 		name, fen string

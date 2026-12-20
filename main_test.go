@@ -400,10 +400,11 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 			if code != 200 || v["correct"] != tc.correct || (v["solution"] != nil) != tc.solution {
 				t.Fatal(code, string(data))
 			}
-			want := []string{"correct", "fen", "legal", "loss", "message"}
+			want := []string{"correct", "fen", "legal", "loss", "message", "next"}
 			if tc.solution {
 				want = append(want, "solution")
 			}
+			want = append(want, "solved_count")
 			if got := slices.Sorted(maps.Keys(v)); !slices.Equal(got, want) {
 				t.Fatalf("keys = %v, want %v", got, want)
 			}
