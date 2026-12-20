@@ -44,6 +44,7 @@ func TestBusyJobIsConflict(t *testing.T) {
 		{"/api/hint", map[string]any{}},
 		{"/api/coach", map[string]any{}},
 		{"/api/play", map[string]any{}},
+		{"/api/undo", map[string]any{}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			a := newApp(t.TempDir())

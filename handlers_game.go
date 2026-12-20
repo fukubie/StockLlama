@@ -167,6 +167,34 @@ func (a *app) handlePlay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, a.board(message))
 }
 
+// handleUndo takes back the human's last move and any reply to it. An engine
+// opening move stays, because the human has no earlier move to take back.
+func (a *app) handleUndo(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.job.Busy {
+		failStatus(w, http.StatusConflict, fmt.Errorf("wait for analysis to finish"))
+		return
+	}
+	moves := a.game.Moves()
+	keep := len(moves) - 2
+	if a.game.Position().Turn() != a.human {
+		keep = len(moves) - 1 // no reply yet, or the human's move ended the game
+	}
+	if keep >= 0 {
+		// A new game also makes a pending handlePlay search drop its reply.
+		game := chess.NewGame()
+		for _, m := range moves[:keep] {
+			if err := game.Move(m); err != nil {
+				fail(w, err)
+				return
+			}
+		}
+		a.game = game
+	}
+	writeJSON(w, a.board(""))
+}
+
 func (a *app) handleDrill(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Index  int    `json:"index"`
