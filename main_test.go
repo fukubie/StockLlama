@@ -319,7 +319,28 @@ func TestStateJSONKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("profile = %T, want object", got["profile"])
 	}
-	expectKeys(t, "profile", profile, "analysed_moves", "games", "notes", "openings", "puzzle_count", "record", "username")
+	expectKeys(t, "profile", profile, "analysed_moves", "games", "headline", "leaks", "notes", "openings", "puzzle_count", "record", "username")
+	if leaks, ok := profile["leaks"].([]any); !ok || len(leaks) != 0 || profile["headline"] != "" {
+		t.Fatalf("headline = %v, leaks = %v, want empty and []", profile["headline"], profile["leaks"])
+	}
+
+	p := fixture(t)
+	drill := puzzle{FEN: chess.StartingPosition().String(), Best: "e2e4", Loss: 200, Phase: "opening", Kind: "hanging_piece"}
+	p.Puzzles = []puzzle{drill, drill}
+	if err := a.saveProfile(p); err != nil {
+		t.Fatal(err)
+	}
+	if status, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"}); status != 200 {
+		t.Fatal(status, string(data))
+	}
+	profile, ok = state()["profile"].(map[string]any)
+	if !ok {
+		t.Fatal("profile missing after reload")
+	}
+	wantLeaks := []any{"You lose the most points in the opening (2/2 mistakes)", "2 mistakes were hung pieces"}
+	if leaks, ok := profile["leaks"].([]any); !ok || !slices.Equal(leaks, wantLeaks) || profile["headline"] != "Hung pieces in the opening" {
+		t.Fatalf("headline = %v, leaks = %v", profile["headline"], profile["leaks"])
+	}
 }
 
 // TestStateEngineRelease also covers #157: an install from an older
