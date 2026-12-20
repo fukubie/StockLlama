@@ -84,6 +84,8 @@ async function preview(file) {
 function openRoom() {
  profile = state.profile; mode = 'play'; drillIndex = 0; $('home').hidden = true; $('room').hidden = false;
  $('playerTitle').textContent = 'Prepare for ' + profile.username; $('gameCount').textContent = profile.games; $('moveCount').textContent = profile.analysed_moves; $('puzzleCount').textContent = profile.puzzle_count;
+ for (const id of ['leaksTitle','leakHeadline','leaks']) $(id).hidden = !profile.headline && !profile.leaks.length;
+ $('leakHeadline').textContent = profile.headline; $('leaks').replaceChildren(...profile.leaks.map(text => { const li = document.createElement('li'); li.textContent = text; return li; }));
  $('openings').replaceChildren(...Object.entries(profile.openings).sort((a,b) => b[1]-a[1]).slice(0,3).map(([name,n]) => { const p = document.createElement('p'); p.textContent = clean(name) + ' in ' + n + ' games'; return p; }));
  $('toggleCoach').hidden=false;setCoachOpen(true);$('chatLog').replaceChildren(); $('drillTab').disabled = !profile.puzzle_count; boardData = state.board; setModeUI(); drawBoard(); window.scrollTo(0,0);
 }

@@ -83,6 +83,8 @@ details{margin-top:14px}
 @media(max-width:760px){main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
 button{transition:background .15s,border-color .15s}
 .coach-panel{position:sticky;top:20px}
+#leaksTitle{margin-top:20px}
+#leaks{margin:0;padding-left:20px}
 #chatLog{max-height:220px;overflow:auto;margin-top:var(--space-2)}
 .chat-user,.chat-reply{padding:10px var(--space-2);border-radius:var(--radius);font-size:14px;margin:8px 0}
 .chat-user{background:var(--chat-user);margin-left:25px}
