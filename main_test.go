@@ -415,6 +415,16 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+func TestDrillSendsTags(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	a.current.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: "middlegame", Kind: "hanging_piece"}}
+	code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0})
+	var got drillResponse
+	if err := json.Unmarshal(data, &got); code != 200 || err != nil || got.Phase != "middlegame" || got.Kind != "hanging_piece" {
+		t.Fatalf("/api/drill = %d %s, want phase middlegame and kind hanging_piece", code, data)
+	}
+}
 func TestDrillProgressIsSaved(t *testing.T) {
 	a := newApp(t.TempDir())
 	p := fixture(t)

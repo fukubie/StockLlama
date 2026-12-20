@@ -93,7 +93,7 @@ function setModeUI() { $('playTab').classList.toggle('active',mode === 'play'); 
 function drawBoard() {
  selected = ''; renderSquares(); $('workStatus').textContent = clean(boardData.message || 'Your move');
  if (boardData.outcome && boardData.outcome !== '*') $('workStatus').textContent = 'Game finished ' + boardData.outcome;
- if (mode === 'drill') $('drillCount').textContent = `${drillIndex+1} / ${profile.puzzle_count}`;
+ if (mode === 'drill') { const phase = boardData.phase || ''; $('drillCount').textContent = [`${drillIndex+1} / ${profile.puzzle_count}`, phase.charAt(0).toUpperCase() + phase.slice(1), (boardData.kind || '').replaceAll('_',' ')].filter(Boolean).join(' · '); }
  updateHint();
 }
 async function updateHint() {

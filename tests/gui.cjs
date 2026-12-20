@@ -186,6 +186,7 @@ const path = require('node:path');
   await page.waitForFunction(() => boardData.last_move === '' && !document.body.hasAttribute('aria-busy'));
   assert.deepEqual(await lastSquares(), []);
   await page.locator('#drillTab').click();
+  await page.waitForFunction(() => /^1 \/ \d+ · (Opening|Middlegame|Endgame) · [a-z ]+$/.test(document.querySelector('#drillCount').textContent));
   await page.locator('#reveal').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred'));
   await page.locator('#coachButton').click();
