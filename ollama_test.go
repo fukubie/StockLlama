@@ -1,13 +1,20 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/notnil/chess"
 )
 
 func TestMain(m *testing.M) {
@@ -121,5 +128,51 @@ func TestMovesOK(t *testing.T) {
 				t.Fatalf("movesOK(%q, %v) = %v, want %v", test.reply, test.allowed, got, test.want)
 			}
 		})
+	}
+}
+
+func TestAdviceLabelsHabitOrSingleExample(t *testing.T) {
+	g := chess.NewGame()
+	for _, san := range []string{"e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6"} {
+		g.MoveStr(san)
+	}
+	match := puzzle{FEN: g.FEN(), Best: "h5f7", Played: "g8f6", Loss: 1000, Phase: "opening", Kind: "hanging_piece"}
+	other := puzzle{FEN: chess.StartingPosition().String(), Best: "e2e4", Played: "a2a3", Phase: "opening", Kind: "hanging_piece"}
+	for _, test := range []struct {
+		name    string
+		puzzles []puzzle
+		want    string
+	}{
+		{"one-off", []puzzle{match}, "Single example"},
+		{"repeated", []puzzle{match, other, other}, "Habit seen 3 times"},
+		{"untagged", []puzzle{{FEN: match.FEN, Best: match.Best, Played: match.Played}, {FEN: other.FEN, Best: other.Best}, {FEN: other.FEN, Best: other.Best}}, "Single example"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			p := fixture(t)
+			p.Puzzles = test.puzzles
+			text, err := positionAdvice(p, g.Position(), &budgetEngine{})
+			if err != nil || !strings.Contains(text, test.want) {
+				t.Fatal(text, err)
+			}
+		})
+	}
+}
+
+func TestCoachPromptLimitsHabitClaims(t *testing.T) {
+	var prompt string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Prompt string `json:"prompt"`
+		}
+		json.NewDecoder(r.Body).Decode(&payload)
+		prompt = payload.Prompt
+		fmt.Fprint(w, `{"response":"Play e4"}`)
+	}))
+	defer server.Close()
+	if _, err := coachWithFacts(context.Background(), fixture(t), settings{Provider: "ollama", Endpoint: server.URL, Model: "local"}, "Single example", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "Call it a habit only when the facts say Habit") {
+		t.Fatal(prompt)
 	}
 }
