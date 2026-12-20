@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/notnil/chess"
 )
@@ -231,6 +232,19 @@ func (a *app) handleDrill(w http.ResponseWriter, r *http.Request) {
 		} else {
 			message = "Try again, or reveal the engine's preferred reply."
 		}
+		// Update a copy: hints and coaching read a.current without holding a.mu,
+		// and a failed save must leave the progress in memory unchanged.
+		p := *a.current
+		p.Puzzles = slices.Clone(p.Puzzles)
+		p.Puzzles[in.Index].Seen++
+		if correct {
+			p.Puzzles[in.Index].Solved = true
+		}
+		if err = a.saveProfile(&p); err != nil {
+			fail(w, err)
+			return
+		}
+		a.current = &p
 	}
 	result := drillResponse{Correct: correct, Fen: q.FEN, Legal: []string{}, Loss: q.Loss, Message: message}
 	for _, m := range g.ValidMoves() {

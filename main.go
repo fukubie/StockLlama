@@ -428,14 +428,15 @@ func (a *app) learn(ctx context.Context, site, username string, accounts []accou
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	// Save under the lock so a drill answer cannot write the old profile over the new one.
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if err = a.saveProfile(p); err != nil {
 		return err
 	}
-	a.mu.Lock()
 	a.current = p
 	a.game = chess.NewGame()
 	a.human = chess.White
-	a.mu.Unlock()
 	return nil
 }
 func (a *app) handler() http.Handler {

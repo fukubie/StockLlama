@@ -393,6 +393,89 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+func TestDrillProgressIsSaved(t *testing.T) {
+	a := newApp(t.TempDir())
+	p := fixture(t)
+	p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4"}, {FEN: chess.StartingPosition().String(), Best: "d2d4"}}
+	if err := a.saveProfile(p); err != nil {
+		t.Fatal(err)
+	}
+	if code, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"}); code != 200 {
+		t.Fatal(code, string(data))
+	}
+	for _, tc := range []struct {
+		name, move   string
+		reveal       bool
+		code, seen   int
+		solvedOnDisk bool
+	}{
+		{"fetch", "", false, 200, 0, false},
+		{"reveal", "", true, 200, 0, false},
+		{"illegal", "e2e5", false, 400, 0, false},
+		{"unparseable", "nonsense", false, 400, 0, false},
+		{"wrong", "d2d4", false, 200, 1, false},
+		{"correct", "e2e4", false, 200, 2, true},
+		{"wrong after solved", "d2d4", false, 200, 3, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0, "move": tc.move, "reveal": tc.reveal})
+			if code != tc.code {
+				t.Fatal(code, string(data))
+			}
+			data, err := os.ReadFile(profilePath(a.dir, "", "target"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved profile
+			if err := json.Unmarshal(data, &saved); err != nil {
+				t.Fatal(err)
+			}
+			if q := saved.Puzzles[0]; q.Seen != tc.seen || q.Solved != tc.solvedOnDisk {
+				t.Fatalf("saved seen = %d, solved = %v, want %d, %v", q.Seen, q.Solved, tc.seen, tc.solvedOnDisk)
+			}
+			if q := saved.Puzzles[1]; q.Seen != 0 || q.Solved {
+				t.Fatalf("other drill changed: %+v", q)
+			}
+		})
+	}
+	if code, data := request(t, a, "POST", "/api/load", map[string]string{"username": "target"}); code != 200 || a.current.Puzzles[0].Seen != 3 || !a.current.Puzzles[0].Solved {
+		t.Fatal(code, string(data))
+	}
+}
+func TestDrillSaveFailureKeepsProgress(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	a.current.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4"}}
+	// A file where the profiles folder belongs makes every save fail.
+	if err := os.WriteFile(filepath.Join(a.dir, "profiles"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0, "move": "e2e4"})
+	if q := a.current.Puzzles[0]; code != 400 || q.Seen != 0 || q.Solved {
+		t.Fatal(code, string(data), q)
+	}
+}
+
+// TestDrillDuringHint lets the race detector check that saving progress is
+// safe while a hint reads the same drills.
+func TestDrillDuringHint(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	a.current.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4"}}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20 {
+			request(t, a, "POST", "/api/hint", map[string]any{"mode": "drill", "index": 0})
+		}
+	}()
+	for range 20 {
+		if code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0, "move": "e2e4"}); code != 200 {
+			t.Error(code, string(data))
+		}
+	}
+	<-done
+}
 func TestCorruptedDrillFENReturnsError(t *testing.T) {
 	a := newApp(t.TempDir())
 	a.current = fixture(t)

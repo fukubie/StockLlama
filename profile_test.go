@@ -301,8 +301,8 @@ func TestLoadsProfileWithoutTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q := p.Puzzles[0]; q.Phase != "" || q.Kind != "" {
-		t.Fatalf("got phase %q and kind %q, want none", q.Phase, q.Kind)
+	if q := p.Puzzles[0]; q.Phase != "" || q.Kind != "" || q.Seen != 0 || q.Solved {
+		t.Fatalf("got %+v, want no tags or progress", q)
 	}
 }
 func TestValidTagsRoundTrip(t *testing.T) {
@@ -448,6 +448,8 @@ func TestProfileValidation(t *testing.T) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: "lategame"}}
 	}}, {"unknown drill kind", func(p *profile) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Kind: "mistake"}}
+	}}, {"negative seen count", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Seen: -1}}
 	}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := fixture(t)

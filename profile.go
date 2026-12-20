@@ -98,6 +98,8 @@ type puzzle struct {
 	Phase   string `json:"phase,omitempty"`
 	Kind    string `json:"kind,omitempty"`
 	Opening string `json:"opening,omitempty"`
+	Seen    int    `json:"seen_count,omitempty"` // moves checked on this drill
+	Solved  bool   `json:"solved,omitempty"`
 }
 type profile struct {
 	Version  int                       `json:"version"`
@@ -617,6 +619,9 @@ func validateProfile(p *profile) error {
 		}
 		if q.Kind != "" && !slices.Contains(mistakeKinds, q.Kind) {
 			return fmt.Errorf("unknown drill kind")
+		}
+		if q.Seen < 0 {
+			return fmt.Errorf("invalid drill seen count")
 		}
 	}
 	return nil
