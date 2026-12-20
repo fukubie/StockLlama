@@ -628,9 +628,6 @@ func validateProfile(p *profile) error {
 	return nil
 }
 
-// openingFromECOURL reads the opening name from a Chess.com ECOUrl slug,
-// dropping the variation and move suffix (for example,
-// ".../Sicilian-Defense-Taimanov-Variation-5.Nc3-a6" gives "Sicilian Defense").
 // openingName keeps the main opening a game was played in. Lichess writes
 // "Polish Opening: King's Indian Variation", and games in one opening should
 // count together towards the share of a player's games.
@@ -641,6 +638,9 @@ func openingName(tag string) string {
 	return tag
 }
 
+// openingFromECOURL reads the opening name from a Chess.com ECOUrl slug,
+// dropping the variation and move suffix (for example,
+// ".../Sicilian-Defense-Taimanov-Variation-5.Nc3-a6" gives "Sicilian Defense").
 func openingFromECOURL(raw string) string {
 	slug := strings.TrimSpace(raw)
 	slug = strings.TrimSuffix(slug, "/")
