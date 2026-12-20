@@ -25,6 +25,7 @@ type analyser interface {
 }
 type searchEngine interface {
 	analyser
+	TopMoves(string, int, int) ([]string, error)
 	Close()
 }
 type engine struct {

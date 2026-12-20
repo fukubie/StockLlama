@@ -102,9 +102,21 @@ var startEngine = func(path string, opt engineOptions) (searchEngine, error) {
 	return e, nil
 }
 
-// Analyse searches with the shared play engine and starts it on first use.
+// Analyse searches with the shared play engine.
+func (a *app) Analyse(fen string, ms int) (v evaluation, err error) {
+	err = a.withEngine(func(e searchEngine) error { v, err = e.Analyse(fen, ms); return err })
+	return v, err
+}
+
+// TopMoves lists up to n UCI moves, best first, with the shared play engine.
+func (a *app) TopMoves(fen string, ms, n int) (moves []string, err error) {
+	err = a.withEngine(func(e searchEngine) error { moves, err = e.TopMoves(fen, ms, n); return err })
+	return moves, err
+}
+
+// withEngine runs search with the shared play engine and starts it on first use.
 // Callers must not hold a.mu. a.mu and a.engineMu are never held together.
-func (a *app) Analyse(fen string, ms int) (evaluation, error) {
+func (a *app) withEngine(search func(searchEngine) error) error {
 	a.mu.Lock()
 	path, opt := a.settings.Engine, a.settings.engineOptions()
 	a.mu.Unlock()
@@ -117,16 +129,16 @@ func (a *app) Analyse(fen string, ms int) (evaluation, error) {
 	if a.playEngine == nil {
 		e, err := startEngine(path, opt)
 		if err != nil {
-			return evaluation{}, err
+			return err
 		}
 		a.playEngine, a.playPath, a.playOptions = e, path, opt
 	}
-	value, err := a.playEngine.Analyse(fen, ms)
+	err := search(a.playEngine)
 	if err != nil {
 		a.playEngine.Close()
 		a.playEngine = nil
 	}
-	return value, err
+	return err
 }
 
 // closeEngine stops the play engine. Callers must not hold a.mu.

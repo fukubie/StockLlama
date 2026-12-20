@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/notnil/chess"
 )
@@ -73,15 +74,36 @@ func (a *app) handleCoach(w http.ResponseWriter, r *http.Request) {
 		failStatus(w, http.StatusConflict, fmt.Errorf("wait for analysis to finish"))
 		return
 	}
-	facts, err := positionAdvice(p, g.Position(), a)
+	pos := g.Position()
+	advice, err := positionAdvice(p, pos, a)
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	facts, verified := advice, []string(nil)
+	if s.Provider != "builtin" {
+		// A failed search leaves the list empty, so any move the model names falls back to the hint.
+		moves, _ := a.TopMoves(pos.String(), 30, 3)
+		for _, uci := range moves {
+			if m, err := legalMove(pos, uci); err == nil {
+				verified = append(verified, (chess.AlgebraicNotation{}).Encode(pos, m))
+			}
+		}
+		facts += "\nVerified moves " + strings.Join(verified, " ")
+		for _, q := range p.Puzzles {
+			if d, err := gameAt(q.FEN); err == nil && q.Phase != "" && q.Kind != "" && key(d.Position()) == key(pos) {
+				facts += "\nSaved mistake phase " + q.Phase + " kind " + q.Kind
+				break
+			}
+		}
 	}
 	answer, err := coachWithFacts(r.Context(), p, s, facts, in.Question)
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	if s.Provider != "builtin" && !movesOK(answer, pos, verified) {
+		answer = shortText(advice)
 	}
 	writeJSON(w, map[string]string{"text": answer})
 }

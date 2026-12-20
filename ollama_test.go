@@ -158,6 +158,73 @@ func TestAdviceLabelsHabitOrSingleExample(t *testing.T) {
 	}
 }
 
+func TestCoachKeepsOnlyVerifiedMoves(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	p := fixture(t)
+	q := puzzle{FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", Best: "g1f3", Played: "f2f3", Phase: "opening", Kind: "blunder"}
+	p.Puzzles = []puzzle{q}
+	g, err := gameAt(q.FEN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := g.Position()
+	// countEngine lists the first legal moves, so these are the verified moves.
+	var verified []string
+	for _, m := range pos.ValidMoves()[:3] {
+		verified = append(verified, (chess.AlgebraicNotation{}).Encode(pos, m))
+	}
+	listed := strings.TrimRight(verified[0], "+#")
+	for _, test := range []struct{ name, provider, reply, want string }{
+		{"off-list move falls back on Ollama", "ollama", "Play Qh7", ""},
+		{"off-list move falls back on API", "api", "Play Qh7", ""},
+		{"listed move keeps model text", "ollama", "Play " + listed + " now", "Play " + listed + " now"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var prompt string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in struct {
+					Prompt   string
+					Messages []struct{ Content string }
+				}
+				json.NewDecoder(r.Body).Decode(&in)
+				prompt = in.Prompt
+				if len(in.Messages) > 0 {
+					prompt = in.Messages[0].Content
+				}
+				reply, _ := json.Marshal(test.reply)
+				fmt.Fprintf(w, `{"response":%s,"choices":[{"message":{"content":%s}}]}`, reply, reply)
+			}))
+			defer server.Close()
+			a := newApp(t.TempDir())
+			a.current = p
+			a.settings = settings{Provider: test.provider, Endpoint: server.URL, Model: "m", Engine: "fake"}
+			code, body := request(t, a, "POST", "/api/coach", map[string]any{"mode": "drill", "index": 0})
+			var got map[string]string
+			if err := json.Unmarshal(body, &got); code != 200 || err != nil {
+				t.Fatal(code, string(body))
+			}
+			want := test.want
+			if want == "" {
+				advice, err := positionAdvice(p, pos, a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want = shortText(advice)
+			}
+			if got["text"] != want {
+				t.Fatalf("coach = %q, want %q", got["text"], want)
+			}
+			for _, line := range []string{"Verified moves " + strings.Join(verified, " "), "Saved mistake phase " + q.Phase + " kind " + q.Kind} {
+				if !strings.Contains(prompt, line) {
+					t.Fatalf("prompt lacks %q:\n%s", line, prompt)
+				}
+			}
+		})
+	}
+}
+
 func TestCoachPromptLimitsHabitClaims(t *testing.T) {
 	var prompt string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
