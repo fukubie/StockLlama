@@ -60,8 +60,12 @@ func (a *app) recent(ctx context.Context, site, username string, allowFile bool)
 	if data, e := os.ReadFile(path); e == nil && json.Unmarshal(data, &saved) == nil && len(saved.Games) > 0 && (allowFile || !saved.File) && time.Since(time.Unix(saved.Fetched, 0)) < sampleTTL {
 		return saved.Games, true, nil
 	}
-	games, err := fetch(ctx, apiClient, base, username, 8)
+	games, err := fetch(ctx, apiClient, base, username, maxAnalyseGames)
 	if err != nil {
+		if len(games) > 0 && ctx.Err() == nil {
+			// Only an older month failed. Do not save the short sample, so the next fetch tries again.
+			return games, false, nil
+		}
 		return nil, false, err
 	}
 	if len(games) == 0 {
@@ -72,21 +76,19 @@ func (a *app) recent(ctx context.Context, site, username string, allowFile bool)
 	}
 	return games, false, nil
 }
+
+// maxAnalyseGames caps the /api/learn limit and the games kept in a sample.
+const maxAnalyseGames = 50
+
+// recommendedGames is how many games to analyse by default: up to 20 readable ones.
 func recommendedGames(games []rawGame) int {
-	budget := 0
 	count := 0
 	for _, raw := range games {
-		option, err := chess.PGN(strings.NewReader(raw.PGN))
-		if err != nil {
+		if _, err := chess.PGN(strings.NewReader(raw.PGN)); err != nil {
 			continue
 		}
-		work := (len(chess.NewGame(option).Moves()) + 1) / 2 * 20
-		if count > 0 && budget+work > 1200 {
-			break
-		}
-		budget += work
 		count++
-		if count == 3 {
+		if count == 20 {
 			break
 		}
 	}

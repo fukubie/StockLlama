@@ -258,6 +258,9 @@ func lichessError(err error) error {
 	}
 	return err
 }
+
+// fetchGames returns a player's most recent standard games from their last three
+// months. When a month fails it returns the newer games with the error.
 func fetchGames(ctx context.Context, client *http.Client, base, username string, limit int) ([]rawGame, error) {
 	if !usernameRE.MatchString(username) || limit < 1 || limit > 200 {
 		return nil, fmt.Errorf("valid username and 1–200 games required")
@@ -285,7 +288,7 @@ func fetchGames(ctx context.Context, client *http.Client, base, username string,
 			Games []rawGame `json:"games"`
 		}
 		if err := get(url, &month); err != nil {
-			return nil, chessComError(err)
+			return result, chessComError(err)
 		}
 		recent := &recentHeap{}
 		capacity := limit - len(result)

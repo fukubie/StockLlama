@@ -1431,7 +1431,7 @@ func TestLearnFromLinkedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	accounts := []map[string]string{{"site": "chesscom", "username": "Alpha"}, {"site": "lichess", "username": "Beta"}}
-	if code, data := request(t, a, "POST", "/api/learn", map[string]any{"accounts": accounts, "limit": 200}); code != 200 {
+	if code, data := request(t, a, "POST", "/api/learn", map[string]any{"accounts": accounts, "limit": 50}); code != 200 {
 		t.Fatal(code, string(data))
 	}
 	if j := waitJob(t, a); j.Error != "" {
@@ -1463,7 +1463,7 @@ func TestLearnRejectsInvalidAccounts(t *testing.T) {
 		"bad username":   {"accounts": []any{map[string]string{"site": "lichess", "username": "../x"}}},
 		"not a list":     {"accounts": "Beta"},
 		"with file":      {"accounts": []any{ok}, "filename": "games.pgn", "content": demo},
-		"too many games": {"accounts": []any{ok}, "limit": 201},
+		"too many games": {"accounts": []any{ok}, "limit": 51},
 	} {
 		if code, data := request(t, a, "POST", "/api/learn", body); code == 200 {
 			t.Fatalf("%s: status %d %s, want an error", name, code, data)

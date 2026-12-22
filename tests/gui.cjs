@@ -263,7 +263,7 @@ const path = require('node:path');
    await page.locator('#learnButton').click();
    await page.locator('#samplePanel').waitFor({state:'visible',timeout:30000});
    const recommended = Number(await page.locator('#limit').inputValue());
-   assert(recommended >= 1 && recommended <= 3);
+   assert(recommended >= 1 && recommended <= 20);
    await page.locator('#limit').fill('1');
    await page.locator('#analyseButton').click();
    await page.locator('#room').waitFor({ state: 'visible', timeout: 180000 });

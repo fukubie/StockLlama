@@ -58,7 +58,7 @@ The attestation proves that the release workflow in this repository built the fi
 
 Pick Chess.com or Lichess as the site
 Enter a username and fetch recent games
-The app recommends up to three games based on the sample
+The app recommends up to 20 games based on the sample
 You can reduce that number before analysis
 The percentage shows completed analysis work
 
@@ -69,7 +69,7 @@ Exports contain chess data without local paths or API keys
 PGN files need matching White or Black player names
 CSV files need a pgn column with quoted full game text
 JSON accepts a game array or an exported StockLlama profile
-The import screen samples up to eight games and recommends a smaller analysis
+The import screen samples up to 50 games and recommends up to 20 for analysis
 
 Use the synthetic [demo game](examples/demo.pgn) with the name PracticePartner
 

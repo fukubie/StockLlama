@@ -47,7 +47,7 @@ func (a *app) handlePreview(w http.ResponseWriter, r *http.Request) {
 				fail(w, fmt.Errorf("enter the player name from your games"))
 				return
 			}
-			games = games[:min(8, len(games))]
+			games = games[:min(maxAnalyseGames, len(games))]
 			err = atomicJSON(samplePath(a.dir, "chesscom", in.Username), sample{games, time.Now().Unix(), true})
 		}
 	} else {
@@ -76,12 +76,12 @@ func (a *app) handleLearn(w http.ResponseWriter, r *http.Request) {
 	if in.Site == "" {
 		in.Site = "chesscom"
 	}
-	if in.Accounts != nil && (in.Filename != "" || !validAccounts(in.Accounts) || in.Limit < 0 || in.Limit > 200) {
-		fail(w, fmt.Errorf("link one or two accounts with valid sites and usernames, and 1–200 games"))
+	if in.Accounts != nil && (in.Filename != "" || !validAccounts(in.Accounts) || in.Limit < 0 || in.Limit > maxAnalyseGames) {
+		fail(w, fmt.Errorf("link one or two accounts with valid sites and usernames, and 1–%d games", maxAnalyseGames))
 		return
 	}
-	if in.Accounts == nil && in.Filename == "" && (!usernameRE.MatchString(in.Username) || in.Limit < 0 || in.Limit > 200) {
-		fail(w, fmt.Errorf("enter a valid username and 1–200 games"))
+	if in.Accounts == nil && in.Filename == "" && (!usernameRE.MatchString(in.Username) || in.Limit < 0 || in.Limit > maxAnalyseGames) {
+		fail(w, fmt.Errorf("enter a valid username and 1–%d games", maxAnalyseGames))
 		return
 	}
 	a.mu.Lock()
