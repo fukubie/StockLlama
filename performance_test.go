@@ -48,29 +48,46 @@ func TestRepeatedPositionsReuseAnalysis(t *testing.T) {
 		}
 	}
 }
-func TestMoveLimitAndAccurateProgress(t *testing.T) {
+
+// longGame is a 60-move game with Target as the given colour.
+func longGame(t *testing.T, color string) rawGame {
+	t.Helper()
 	g := chess.NewGame()
-	for i := 0; i < 80; i++ {
+	for i := range 120 {
 		moves := g.ValidMoves()
 		if len(moves) == 0 {
-			break
+			t.Fatal("game ended early at ply", i)
 		}
-		g.Move(moves[i%len(moves)])
-	}
-	raw := "[White \"Target\"]\n[Black \"Other\"]\n" + g.String()
-	e := &budgetEngine{}
-	last, total := 0, 0
-	p, err := buildProfile(context.Background(), []rawGame{{PGN: raw}}, "Target", e, func(done, n int) {
-		if done < last || done > n {
-			t.Fatal("invalid progress")
+		if err := g.Move(moves[i%len(moves)]); err != nil {
+			t.Fatal(err)
 		}
-		last, total = done, n
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
-	if p.Analysed > 24 || last != total || total > 24 {
-		t.Fatal(p.Analysed, last, total)
+	other := map[string]string{"White": "Black", "Black": "White"}[color]
+	return rawGame{PGN: fmt.Sprintf("[%s \"Target\"]\n[%s \"Other\"]\n%s", color, other, g)}
+}
+func TestEveryMoveAnalysedAndAccurateProgress(t *testing.T) {
+	for _, color := range []string{"White", "Black"} {
+		t.Run(color, func(t *testing.T) {
+			last, total := 0, 0
+			p, err := buildProfile(context.Background(), []rawGame{longGame(t, color)}, "Target", &budgetEngine{}, func(done, n int) {
+				if done < last || done > n {
+					t.Fatal("invalid progress")
+				}
+				last, total = done, n
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Analysed != 60 || last != 60 || total != 60 {
+				t.Fatal(p.Analysed, last, total)
+			}
+		})
+	}
+}
+func TestRecommendationCountsEveryMove(t *testing.T) {
+	game := longGame(t, "White")
+	if r := recommendedGames([]rawGame{game, game}); r != 1 {
+		t.Fatal(r)
 	}
 }
 func TestRecommendationUsesAvailableGames(t *testing.T) {

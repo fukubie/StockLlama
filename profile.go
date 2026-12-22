@@ -726,7 +726,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 				n++
 			}
 		}
-		total += min(24, n)
+		total += n
 	}
 	done := 0
 	if progress != nil {
@@ -788,7 +788,6 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		}
 		p.Record[strings.ToLower(color.Name())+"_"+outcome]++
 		positions := game.Positions()
-		analysed := 0
 		for j, move := range game.Moves() {
 			before, after := positions[j], positions[j+1]
 			if before.Turn() != color {
@@ -799,10 +798,9 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 				p.Moves[k] = map[string]int{}
 			}
 			p.Moves[k][move.String()]++
-			if e == nil || analysed >= 24 {
+			if e == nil {
 				continue
 			}
-			analysed++
 			a, err := analyse(before)
 			if err != nil {
 				return nil, err

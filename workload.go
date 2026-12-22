@@ -80,7 +80,7 @@ func recommendedGames(games []rawGame) int {
 		if err != nil {
 			continue
 		}
-		work := min(24, (len(chess.NewGame(option).Moves())+1)/2) * 20
+		work := (len(chess.NewGame(option).Moves()) + 1) / 2 * 20
 		if count > 0 && budget+work > 1200 {
 			break
 		}
