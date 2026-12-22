@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,24 +85,87 @@ func TestEveryMoveAnalysedAndAccurateProgress(t *testing.T) {
 		})
 	}
 }
-func TestRecommendationCountsEveryMove(t *testing.T) {
-	game := longGame(t, "White")
-	if r := recommendedGames([]rawGame{game, game}); r != 1 {
-		t.Fatal(r)
+func TestRecommendationSkipsUnreadableGames(t *testing.T) {
+	if r := recommendedGames([]rawGame{{PGN: demo}, {PGN: "1. e4 e4"}, {PGN: demo}}); r != 2 {
+		t.Fatalf("recommended %d games, want 2", r)
+	}
+	if r := recommendedGames([]rawGame{{PGN: "1. e4 e4"}}); r != 1 {
+		t.Fatalf("recommended %d games, want at least 1", r)
 	}
 }
-func TestRecommendationUsesAvailableGames(t *testing.T) {
-	for _, n := range []int{1, 2, 3, 8} {
-		t.Run(fmt.Sprint(n), func(t *testing.T) {
-			games := make([]rawGame, n)
-			for i := range games {
-				games[i].PGN = demo
+
+// demoGamesTransport answers Chess.com and Lichess requests with n demo games.
+func demoGamesTransport(t *testing.T, n int) {
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := strings.Repeat(demo+"\n\n", n)
+		if r.URL.Host == "api.chess.com" {
+			game := `{"pgn":` + strconv.Quote(demo) + `,"end_time":1}`
+			body = `{"games":[` + strings.TrimSuffix(strings.Repeat(game+",", n), ",") + `]}`
+			if strings.HasSuffix(r.URL.Path, "/archives") {
+				body = `{"archives":["https://api.chess.com/pub/player/target/games/2026/01"]}`
 			}
-			r := recommendedGames(games)
-			if r < 1 || r > n || r > 3 {
-				t.Fatal(r)
-			}
-		})
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	}))
+}
+func TestPreviewRecommendsUpToTwentyGames(t *testing.T) {
+	for _, tc := range []struct{ games, available, recommended int }{{5, 5, 5}, {20, 20, 20}, {21, 21, 20}, {60, 50, 20}} {
+		for name, input := range map[string]map[string]string{
+			"chesscom": {"username": "Target"},
+			"lichess":  {"username": "Target", "site": "lichess"},
+			"file":     {"username": "Target", "filename": "games.pgn", "content": strings.Repeat(demo+"\n\n", tc.games)},
+		} {
+			t.Run(fmt.Sprintf("%s/%d games", name, tc.games), func(t *testing.T) {
+				demoGamesTransport(t, tc.games)
+				code, data := request(t, newApp(t.TempDir()), "POST", "/api/preview", input)
+				var got previewResponse
+				if err := json.Unmarshal(data, &got); code != 200 || err != nil {
+					t.Fatal(code, string(data), err)
+				}
+				if got.Available != tc.available || got.Recommended != tc.recommended {
+					t.Fatalf("preview = %+v, want %d available and %d recommended", got, tc.available, tc.recommended)
+				}
+			})
+		}
+	}
+}
+func TestLearnLimit(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	demoGamesTransport(t, 60)
+	stored := make([]rawGame, 60)
+	for i := range stored {
+		stored[i] = linkedGame(fmt.Sprintf("[Link \"https://www.chess.com/game/live/%d\"]\n", i+1), "Target", "Other", "2026.10.01")
+	}
+	for name, input := range map[string]map[string]any{
+		"username": {"username": "Target"},
+		"accounts": {"accounts": []account{{"chesscom", "Target"}}},
+	} {
+		// Without a limit, learn uses the recommended number of games.
+		for limit, want := range map[int]int{0: 20, 1: 1, 50: 50, 51: 0} {
+			t.Run(fmt.Sprintf("%s/%d", name, limit), func(t *testing.T) {
+				a := newApp(t.TempDir())
+				if _, err := addToStore(a.dir, "chesscom", "Target", stored); err != nil {
+					t.Fatal(err)
+				}
+				body := maps.Clone(input)
+				body["limit"] = limit
+				code, data := request(t, a, "POST", "/api/learn", body)
+				if want == 0 {
+					if code != 400 || !strings.Contains(string(data), "1–50 games") {
+						t.Fatalf("learn = %d %s, want 400 naming the limit", code, data)
+					}
+					return
+				}
+				if code != 200 {
+					t.Fatal(code, string(data))
+				}
+				if j := waitJob(t, a); j.Error != "" || a.current == nil || a.current.Games != want {
+					t.Fatalf("job = %+v, want a profile of %d games", j, want)
+				}
+			})
+		}
 	}
 }
 func TestCachedGamesWorkOffline(t *testing.T) {
@@ -249,20 +313,7 @@ func TestLearnFewerGamesThanLimit(t *testing.T) {
 	for _, site := range []string{"chesscom", "lichess"} {
 		for _, n := range []int{3, 0} {
 			t.Run(fmt.Sprintf("%s/%d games", site, n), func(t *testing.T) {
-				useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
-					body := strings.Repeat(demo+"\n\n", n)
-					if r.URL.Host == "api.chess.com" {
-						var games []string
-						for range n {
-							games = append(games, `{"pgn":`+strconv.Quote(demo)+`,"end_time":1}`)
-						}
-						body = `{"games":[` + strings.Join(games, ",") + `]}`
-						if strings.HasSuffix(r.URL.Path, "/archives") {
-							body = `{"archives":["https://api.chess.com/pub/player/target/games/2026/01"]}`
-						}
-					}
-					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
-				}))
+				demoGamesTransport(t, n)
 				a := newApp(t.TempDir())
 				if n == 0 {
 					code, data := request(t, a, "POST", "/api/preview", map[string]string{"username": "Target", "site": site})
