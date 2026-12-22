@@ -104,7 +104,8 @@ type puzzle struct {
 }
 
 // nextDrill returns the first unsolved drill after i, wrapping around. When
-// every drill is solved it returns the one seen least, so practice continues.
+// every drill is solved it returns the one seen least other than i, so practice
+// continues. It returns i only when no other drill qualifies.
 func nextDrill(p []puzzle, i int) int {
 	least := -1
 	for k := 1; k <= len(p); k++ {
@@ -112,7 +113,7 @@ func nextDrill(p []puzzle, i int) int {
 		if !p[j].Solved {
 			return j
 		}
-		if least < 0 || p[j].Seen < p[least].Seen {
+		if least < 0 || (j != i && p[j].Seen < p[least].Seen) {
 			least = j
 		}
 	}
