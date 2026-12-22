@@ -404,7 +404,7 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 			if tc.solution {
 				want = append(want, "solution")
 			}
-			want = append(want, "solved_count")
+			want = append(want, "solved_count", "win_drop")
 			if got := slices.Sorted(maps.Keys(v)); !slices.Equal(got, want) {
 				t.Fatalf("keys = %v, want %v", got, want)
 			}
@@ -418,11 +418,11 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 func TestDrillSendsTags(t *testing.T) {
 	a := newApp(t.TempDir())
 	a.current = fixture(t)
-	a.current.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: "middlegame", Kind: "hanging_piece"}}
+	a.current.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Phase: "middlegame", Kind: "hanging_piece", WinDrop: 18}}
 	code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0})
 	var got drillResponse
-	if err := json.Unmarshal(data, &got); code != 200 || err != nil || got.Phase != "middlegame" || got.Kind != "hanging_piece" {
-		t.Fatalf("/api/drill = %d %s, want phase middlegame and kind hanging_piece", code, data)
+	if err := json.Unmarshal(data, &got); code != 200 || err != nil || got.Phase != "middlegame" || got.Kind != "hanging_piece" || got.WinDrop != 18 {
+		t.Fatalf("/api/drill = %d %s, want phase middlegame, kind hanging_piece and win_drop 18", code, data)
 	}
 }
 func TestDrillProgressIsSaved(t *testing.T) {

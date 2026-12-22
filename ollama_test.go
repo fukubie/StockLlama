@@ -158,12 +158,30 @@ func TestAdviceLabelsHabitOrSingleExample(t *testing.T) {
 	}
 }
 
+func TestAdviceShowsTurningPoint(t *testing.T) {
+	p := fixture(t)
+	q := puzzle{FEN: chess.StartingPosition().String(), Best: "e2e4", Played: "a2a3", WinDrop: 18}
+	p.Puzzles = []puzzle{q}
+	text, err := positionAdvice(p, chess.StartingPosition(), &budgetEngine{})
+	if err != nil || !strings.Contains(text, "Turning point: win chance fell 18 points") {
+		t.Fatal(text, err)
+	}
+	// Hints and the built-in coach drop the colon and keep 40 words.
+	if short := shortText(text); !strings.HasSuffix(short, "Single example Turning point win chance fell 18 points") {
+		t.Fatal(short)
+	}
+	p.Puzzles[0].WinDrop = 0 // a profile saved before win_drop
+	if text, err = positionAdvice(p, chess.StartingPosition(), &budgetEngine{}); err != nil || !strings.HasSuffix(text, "Single example") {
+		t.Fatal(text, err)
+	}
+}
+
 func TestCoachKeepsOnlyVerifiedMoves(t *testing.T) {
 	old := startEngine
 	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
 	t.Cleanup(func() { startEngine = old })
 	p := fixture(t)
-	q := puzzle{FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", Best: "g1f3", Played: "f2f3", Phase: "opening", Kind: "blunder"}
+	q := puzzle{FEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", Best: "g1f3", Played: "f2f3", Phase: "opening", Kind: "blunder", WinDrop: 18}
 	p.Puzzles = []puzzle{q}
 	g, err := gameAt(q.FEN)
 	if err != nil {
@@ -216,7 +234,7 @@ func TestCoachKeepsOnlyVerifiedMoves(t *testing.T) {
 			if got["text"] != want {
 				t.Fatalf("coach = %q, want %q", got["text"], want)
 			}
-			for _, line := range []string{"Verified moves " + strings.Join(verified, " "), "Saved mistake phase " + q.Phase + " kind " + q.Kind} {
+			for _, line := range []string{"Verified moves " + strings.Join(verified, " "), "Saved mistake phase " + q.Phase + " kind " + q.Kind, "Turning point: win chance fell 18 points"} {
 				if !strings.Contains(prompt, line) {
 					t.Fatalf("prompt lacks %q:\n%s", line, prompt)
 				}
