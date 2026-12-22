@@ -289,6 +289,17 @@ func TestSkipsDuplicateDrills(t *testing.T) {
 	if len(p.Puzzles) != 1 || p.Puzzles[0].Loss != 300 || p.Puzzles[0].Best != "c7c5" {
 		t.Fatalf("want one drill with the largest drop, got %+v", p.Puzzles)
 	}
+	// The drill is saved once but still counts as three mistakes.
+	if _, bullets := leaks(p); !slices.Equal(bullets, []string{"You lose the most points in the opening (3/3 mistakes)", "3 mistakes were blunders"}) {
+		t.Errorf("leaks = %q", bullets)
+	}
+	g, err := gameAt(p.Puzzles[0].FEN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, err := positionAdvice(p, g.Position(), e); err != nil || !strings.Contains(text, "Habit seen 3 times") {
+		t.Errorf("advice = %q %v", text, err)
+	}
 }
 func TestNextDrill(t *testing.T) {
 	open, solved := puzzle{}, puzzle{Solved: true}
@@ -489,6 +500,10 @@ func TestProfileValidation(t *testing.T) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Kind: "mistake"}}
 	}}, {"negative seen count", func(p *profile) {
 		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Seen: -1}}
+	}}, {"negative repeat count", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Repeats: -1}}
+	}}, {"huge repeat count", func(p *profile) {
+		p.Puzzles = []puzzle{{FEN: chess.StartingPosition().String(), Best: "e2e4", Repeats: math.MaxInt}}
 	}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := fixture(t)
@@ -1066,6 +1081,14 @@ func TestLeaks(t *testing.T) {
 			"You lose the most points in the middlegame (3/6 mistakes)",
 			"2 mistakes were bad trades",
 			"2 mistakes were material losses",
+		}},
+		{"repeats count everywhere", []puzzle{
+			{Phase: "opening", Kind: "blunder", Opening: sicilian, Repeats: 2},
+			{Phase: "endgame", Kind: "blunder", Opening: french},
+			{Phase: "endgame", Kind: "bad_trade", Opening: french},
+		}, "Blunders in the opening with the Sicilian Defense", []string{
+			"You lose the most points in the opening (3/5 mistakes)",
+			"4 mistakes were blunders",
 		}},
 		{"each kind once", []puzzle{{Phase: "opening", Kind: "blunder"}, {Phase: "opening", Kind: "missed_mate"}},
 			"", []string{"You lose the most points in the opening (2/2 mistakes)"}},

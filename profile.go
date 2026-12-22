@@ -100,6 +100,7 @@ type puzzle struct {
 	Opening string `json:"opening,omitempty"`
 	Seen    int    `json:"seen_count,omitempty"` // moves checked on this drill
 	Solved  bool   `json:"solved,omitempty"`
+	Repeats int    `json:"repeats,omitempty"` // times the mistake was made again; 0 in older saves
 }
 
 // nextDrill returns the first unsolved drill after i, wrapping around. When
@@ -641,6 +642,9 @@ func validateProfile(p *profile) error {
 		if q.Seen < 0 {
 			return fmt.Errorf("invalid drill seen count")
 		}
+		if q.Repeats < 0 || q.Repeats > maxPositions {
+			return fmt.Errorf("invalid drill repeat count")
+		}
 	}
 	return nil
 }
@@ -828,8 +832,12 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 				if at, ok := drills[key(after)]; !ok {
 					drills[key(after)] = len(p.Puzzles)
 					p.Puzzles = append(p.Puzzles, q)
-				} else if drop > p.Puzzles[at].WinDrop {
-					p.Puzzles[at] = q
+				} else {
+					p.Puzzles[at].Repeats++
+					if drop > p.Puzzles[at].WinDrop {
+						q.Repeats = p.Puzzles[at].Repeats
+						p.Puzzles[at] = q
+					}
 				}
 			}
 			done++
@@ -891,14 +899,14 @@ func chooseMove(pos *chess.Position, p *profile, e analyser) (*chess.Move, strin
 	return m, "Stockfish fallback", err
 }
 
-// patternCount counts the saved mistakes that match the given phase and
-// kind. An empty argument matches any value, so patternCount(p, "", "")
+// patternCount counts the saved mistakes, repeats included, that match the
+// given phase and kind. An empty argument matches any value, so patternCount(p, "", "")
 // counts every saved mistake.
 func patternCount(p *profile, phase, kind string) int {
 	n := 0
 	for _, q := range p.Puzzles {
 		if (phase == "" || q.Phase == phase) && (kind == "" || q.Kind == kind) {
-			n++
+			n += 1 + q.Repeats
 		}
 	}
 	return n
@@ -933,7 +941,7 @@ func leaks(p *profile) (headline string, bullets []string) {
 	}
 	phases := phaseCounts("")
 	if phase := byCount(phases)[0]; phases[phase] >= habitMin {
-		bullets = append(bullets, fmt.Sprintf("You lose the most points in the %s (%d/%d mistakes)", phase, phases[phase], len(p.Puzzles)))
+		bullets = append(bullets, fmt.Sprintf("You lose the most points in the %s (%d/%d mistakes)", phase, phases[phase], patternCount(p, "", "")))
 	}
 	kinds := map[string]int{}
 	for _, kind := range mistakeKinds {
@@ -957,7 +965,7 @@ func leaks(p *profile) (headline string, bullets []string) {
 	openings := map[string]int{}
 	for _, q := range p.Puzzles {
 		if q.Kind == kind && q.Opening != "" && q.Opening != "Unclassified" {
-			openings[q.Opening]++
+			openings[q.Opening] += 1 + q.Repeats
 		}
 	}
 	// Name an opening only when it has at least 40% of this kind of mistake.
@@ -968,7 +976,7 @@ func leaks(p *profile) (headline string, bullets []string) {
 }
 func report(p *profile) string {
 	names := byCount(p.Openings)
-	s := fmt.Sprintf("%s has %d studied games and %d saved mistakes\n", p.Username, p.Games, len(p.Puzzles))
+	s := fmt.Sprintf("%s has %d studied games and %d practice positions\n", p.Username, p.Games, len(p.Puzzles))
 	if len(names) > 0 {
 		s += fmt.Sprintf("Prepare %s seen in %d games\n", names[0], p.Openings[names[0]])
 	}
