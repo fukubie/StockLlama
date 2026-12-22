@@ -93,7 +93,7 @@ function setModeUI() { $('playTab').classList.toggle('active',mode === 'play'); 
 function drawBoard() {
  selected = ''; renderSquares(); $('workStatus').textContent = clean(boardData.message || 'Your move');
  if (boardData.outcome && boardData.outcome !== '*') $('workStatus').textContent = 'Game finished ' + boardData.outcome;
- if (mode === 'drill') { const phase = boardData.phase || ''; $('drillCount').textContent = [`${drillIndex+1} / ${profile.puzzle_count}`, phase.charAt(0).toUpperCase() + phase.slice(1), (boardData.kind || '').replaceAll('_',' ')].filter(Boolean).join(' · '); }
+ if (mode === 'drill') { const phase = boardData.phase || ''; $('drillCount').textContent = [`${drillIndex+1} / ${profile.puzzle_count}`, `${boardData.solved_count} solved`, phase.charAt(0).toUpperCase() + phase.slice(1), (boardData.kind || '').replaceAll('_',' ')].filter(Boolean).join(' · '); }
  updateHint();
 }
 async function updateHint() {
@@ -156,7 +156,7 @@ $('moveForm').onsubmit=e=>{e.preventDefault();if($('move').value.trim())action((
 $('newGame').onclick=()=>action(async()=>{boardData=await api('play',{reset:true,color:$('color').value});drawBoard();});
 $('playTab').onclick=()=>action(async()=>{mode='play';state=await api('state');boardData=state.board;setModeUI();drawBoard();});
 $('drillTab').onclick=()=>action(async()=>{mode='drill';setModeUI();await loadDrill();});
-$('nextDrill').onclick=()=>action(async()=>{drillIndex=(drillIndex+1)%profile.puzzle_count;await loadDrill();});
+$('nextDrill').onclick=()=>action(async()=>{drillIndex=boardData.next??drillIndex;await loadDrill();});
 $('reveal').onclick=()=>action(async()=>{const r=await api('drill',{index:drillIndex,reveal:true});$('workStatus').textContent='Engine preferred '+r.solution;});
 $('export').onclick=()=>action(async()=>{const p=await api('export');const url=URL.createObjectURL(new Blob([JSON.stringify(p)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=profile.username+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 refresh().then(()=>{if(state.job.busy)action(waitForJob);}).catch(e=>toast(e.message,true));
