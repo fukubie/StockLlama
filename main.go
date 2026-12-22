@@ -290,6 +290,8 @@ type drillResponse struct {
 	// Solution is only sent after a reveal or a correct answer.
 	Solution    string `json:"solution,omitempty"`
 	SolvedCount int    `json:"solved_count"`
+	// WinDrop is 0 for drills saved before it was recorded.
+	WinDrop int `json:"win_drop"`
 }
 type boardResponse struct {
 	Fen     string        `json:"fen"`

@@ -45,6 +45,9 @@ func positionAdvice(p *profile, pos *chess.Position, e analyser) (string, error)
 		if n := patternCount(p, q.Phase, q.Kind); q.Phase != "" && q.Kind != "" && n >= habitMin {
 			label = fmt.Sprintf("Habit seen %d times", n)
 		}
+		if q.WinDrop > 0 {
+			label += fmt.Sprintf(" Turning point: win chance fell %d points", q.WinDrop)
+		}
 		return fmt.Sprintf("Play %s to %s This reply was available after %s played %s in a saved game %s", (chess.AlgebraicNotation{}).Encode(pos, m), movePurpose(pos, m), p.Username, q.Played, label), nil
 	}
 	v, err := e.Analyse(pos.String(), 30)

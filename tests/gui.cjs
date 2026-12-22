@@ -186,11 +186,18 @@ const path = require('node:path');
   await page.waitForFunction(() => boardData.last_move === '' && !document.body.hasAttribute('aria-busy'));
   assert.deepEqual(await lastSquares(), []);
   await page.locator('#drillTab').click();
-  await page.waitForFunction(() => /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+$/.test(document.querySelector('#drillCount').textContent));
+  await page.waitForFunction(() => /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(document.querySelector('#drillCount').textContent));
   await page.locator('#reveal').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred'));
+  // The turning point label stays accessible and fits a narrow screen (#332).
+  await scanA11y('drill');
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({ path: 'test-results/drill-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1200, height: 900 });
   await page.locator('#coachButton').click();
   await page.waitForFunction(() => document.querySelector('#chatLog').textContent.includes('PracticePartner'));
+  assert.match(await page.locator('#chatLog').textContent(), /Turning point win chance fell \d+ points/);
   assert((await page.locator('#chatLog').textContent()).split(/\s+/).length <= 40);
   // Save/export round-trip and responsive layout.
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export').click()]);
@@ -198,9 +205,9 @@ const path = require('node:path');
   const exported = path.join('test-results', 'export.json'); await download.saveAs(exported);
   const saved = JSON.parse(fs.readFileSync(exported, 'utf8'));
   assert.equal(saved.username, 'PracticePartner');
-  // Import three drills with the second already solved, for the Next check below (#322).
+  // Import three drills with the second already solved, for the Next check below (#322). The third has no win_drop, like an old profile (#332).
   const drill = saved.puzzles[0];
-  saved.puzzles = [drill, {...drill, solved:true}, drill];
+  saved.puzzles = [drill, {...drill, solved:true}, {...drill, win_drop:undefined}];
   fs.writeFileSync(exported, JSON.stringify(saved));
   await page.locator('#back').click();
   await page.locator('#importFile').setInputFiles(exported);
@@ -240,6 +247,7 @@ const path = require('node:path');
   await drillShows('1 / 3 · 2 solved · ');
   await page.locator('#nextDrill').click();
   await drillShows('3 / 3 · 2 solved · ');
+  assert(!(await page.locator('#drillCount').textContent()).includes('Turning point'));
   await page.locator('#reveal').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred') && !document.body.hasAttribute('aria-busy'));
   await page.locator('#nextDrill').click();
