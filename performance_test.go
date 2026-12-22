@@ -235,6 +235,36 @@ func TestRecentKeepsSitesApart(t *testing.T) {
 		}
 	}
 }
+func TestRecentKeepsNewerGamesWhenOlderMonthFails(t *testing.T) {
+	failing, requests := "/2026/01", 0
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests++
+		status, body := 200, `{"games":[{"pgn":"synthetic","end_time":1}]}`
+		if strings.HasSuffix(r.URL.Path, "/archives") {
+			base := "https://api.chess.com/pub/player/target/games"
+			body = fmt.Sprintf(`{"archives":[%q,%q]}`, base+"/2026/01", base+"/2026/02")
+		} else if strings.HasSuffix(r.URL.Path, failing) {
+			status = 500
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+	}))
+	a := newApp(t.TempDir())
+	// The short sample is not saved, so the second call downloads again.
+	for i := 1; i <= 2; i++ {
+		games, cached, err := a.recent(context.Background(), "chesscom", "Target", false)
+		if err != nil || cached || len(games) != 1 || requests != 3*i {
+			t.Fatal(len(games), cached, requests, err)
+		}
+	}
+	failing = "/2026/02"
+	if _, _, err := a.recent(context.Background(), "chesscom", "Target", false); err == nil {
+		t.Fatal("want an error when the newest month fails")
+	}
+	failing = "none"
+	if games, _, err := a.recent(context.Background(), "chesscom", "Target", false); err != nil || len(games) != 2 {
+		t.Fatal(len(games), err)
+	}
+}
 func TestRecentRejectsUnknownSite(t *testing.T) {
 	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected request to %s", r.URL)

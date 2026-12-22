@@ -62,6 +62,10 @@ func (a *app) recent(ctx context.Context, site, username string, allowFile bool)
 	}
 	games, err := fetch(ctx, apiClient, base, username, maxAnalyseGames)
 	if err != nil {
+		if len(games) > 0 && ctx.Err() == nil {
+			// Only an older month failed. Do not save the short sample, so the next fetch tries again.
+			return games, false, nil
+		}
 		return nil, false, err
 	}
 	if len(games) == 0 {
