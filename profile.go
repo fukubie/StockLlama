@@ -728,6 +728,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 	if progress != nil {
 		progress(0, total)
 	}
+	drills := map[string]int{} // position key to index in p.Puzzles
 	cache := map[string]evaluation{}
 	analyse := func(pos *chess.Position) (evaluation, error) {
 		if err := ctx.Err(); err != nil {
@@ -823,7 +824,13 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			p.Analysed++
 			p.Loss += loss
 			if drop >= drillDrop && b.Move != "" {
-				p.Puzzles = append(p.Puzzles, puzzle{FEN: after.String(), Best: b.Move, Loss: loss, WinDrop: drop, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b), Opening: opening})
+				q := puzzle{FEN: after.String(), Best: b.Move, Loss: loss, WinDrop: drop, Played: move.String(), Phase: gamePhase(j, after), Kind: mistakeKind(before, after, move, a, b), Opening: opening}
+				if at, ok := drills[key(after)]; !ok {
+					drills[key(after)] = len(p.Puzzles)
+					p.Puzzles = append(p.Puzzles, q)
+				} else if drop > p.Puzzles[at].WinDrop {
+					p.Puzzles[at] = q
+				}
 			}
 			done++
 			if progress != nil {

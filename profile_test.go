@@ -276,6 +276,20 @@ func TestKeepsLargestDrills(t *testing.T) {
 		}
 	}
 }
+func TestSkipsDuplicateDrills(t *testing.T) {
+	// 1. e4 is the mistake in all three games. The second game reaches it two
+	// moves later, so its FEN has other move counters and its own evaluation.
+	head := strings.Split(demo, "1. e4")[0]
+	short, long := rawGame{PGN: head + "1. e4 1-0"}, rawGame{PGN: head + "1. Nf3 Nf6 2. Ng1 Ng8 3. e4 1-0"}
+	e := &fakeEngine{values: []evaluation{{}, {CP: 200, Move: "e7e5"}, {}, {}, {}, {}, {CP: 300, Move: "c7c5"}}}
+	p, err := buildProfile(context.Background(), []rawGame{short, long, short}, "Target", e, nil)
+	if err != nil || p.Analysed != 5 || len(e.values) != 0 {
+		t.Fatalf("%+v %v, %d values left", p, err, len(e.values))
+	}
+	if len(p.Puzzles) != 1 || p.Puzzles[0].Loss != 300 || p.Puzzles[0].Best != "c7c5" {
+		t.Fatalf("want one drill with the largest drop, got %+v", p.Puzzles)
+	}
+}
 func TestNextDrill(t *testing.T) {
 	open, solved := puzzle{}, puzzle{Solved: true}
 	for _, tc := range []struct {
