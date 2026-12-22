@@ -115,7 +115,7 @@ Stockfish uses one thread and a 16 MB hash table by default
 To trade more CPU and memory for deeper analysis stop the app and edit `data/settings.json`
 Set `engine_threads` from 1 to 128 and `engine_hash_mb` from 1 to 4096
 Settings with values outside these bounds are rejected
-Quick analysis studies the first 24 player moves in each selected game
+Quick analysis studies every player move in each selected game
 All observed moves still enter the player model
 Repeated positions share cached analysis
 The play engine is reused until its path changes or the app stops

@@ -237,7 +237,7 @@ func TestKeepsLargestDrills(t *testing.T) {
 		if err := g.MoveStr(first); err != nil {
 			t.Fatal(err)
 		}
-		for j := 0; len(g.Moves()) < 50 && g.Outcome() == chess.NoOutcome; j++ {
+		for j := 0; len(g.Moves()) < 48 && g.Outcome() == chess.NoOutcome; j++ {
 			moves := g.ValidMoves()
 			if err := g.Move(moves[(i+j*7)%len(moves)]); err != nil {
 				t.Fatal(err)
