@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,8 +44,22 @@ func TestCancelWithoutJob(t *testing.T) {
 
 func TestCancelAnalysis(t *testing.T) {
 	// This game takes two searches, so the second case cancels during the last one.
-	pgn := strings.Split(demo, "1. e4")[0] + "1. e4 e5 1-0"
-	for name, search := range map[string]int{"first search": 1, "last search": 2} {
+	tags := strings.Split(demo, "1. e4")[0]
+	pgn := tags + "1. e4 e5 1-0"
+	// Each game has two moves by the target and reaches new positions, so the cache cannot skip it.
+	var fifty strings.Builder
+	for i := range 50 {
+		white, black := 'a'+i%8, 'a'+i/8
+		fmt.Fprintf(&fifty, "%s1. %c3 %c6 2. %c4 1-0\n\n", tags, white, black, white)
+	}
+	for name, tc := range map[string]struct {
+		pgn                 string
+		search, done, total int // cancel during this search, with done of total moves analysed
+	}{
+		"first search":       {pgn, 1, 0, 1},
+		"last search":        {pgn, 2, 0, 1},
+		"middle of 50 games": {fifty.String(), 55, 45, 100},
+	} {
 		t.Run(name, func(t *testing.T) {
 			e := &slowEngine{searching: make(chan struct{}, 2), release: make(chan struct{})}
 			old := startEngine
@@ -62,19 +77,28 @@ func TestCancelAnalysis(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if code, body := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "filename": "games.pgn", "content": pgn}); code != 200 {
+			if code, body := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "filename": "games.pgn", "content": tc.pgn}); code != 200 {
 				t.Fatal(code, string(body))
 			}
-			for range search - 1 {
+			for range tc.search - 1 {
 				<-e.searching
 				e.release <- struct{}{}
 			}
 			<-e.searching
+			a.mu.Lock()
+			j := a.job
+			a.mu.Unlock()
+			if !j.Busy || j.Done != tc.done || j.Total != tc.total {
+				t.Fatalf("job before cancel = %+v, want %d of %d moves", j, tc.done, tc.total)
+			}
 			if code, body := request(t, a, "POST", "/api/cancel", nil); code != 200 {
 				t.Fatal(code, string(body))
 			}
 			close(e.release)
 			expectCancelled(t, a)
+			if !e.closed.Load() {
+				t.Fatal("cancelled analysis left the engine running")
+			}
 			if len(e.searching) != 0 {
 				t.Fatal("another search started after cancel")
 			}

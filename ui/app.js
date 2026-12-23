@@ -102,20 +102,27 @@ async function updateHint() {
  try { const r = await api('hint',{mode,index:drillIndex}); if (revision === hintVersion) $('coachText').textContent = r.text; }
  catch(e) { if (revision === hintVersion) $('coachText').textContent = clean(e.message); }
 }
+// The 64 squares are created once, in screen order, and renderSquares updates them in place.
+const squares = Array.from({length:64},()=>{const b=document.createElement('button');b.type='button';return b;});
+$('board').append(...squares);
+$('board').onclick=e=>{const b=e.target.closest('.square');if(b)clickSquare(b.dataset.square);};
 function renderSquares() {
  const cells = {}; boardData.fen.split(' ')[0].split('/').forEach((row,y) => { let x=0; for (const ch of row) { if (/[1-8]/.test(ch)) x += Number(ch); else { cells[String.fromCharCode(97+x)+(8-y)] = ch; x++; } } });
- const flip = mode === 'play' && boardData.human === 'black', last = boardData.last_move || '', buttons = [];
+ const flip = mode === 'play' && boardData.human === 'black', last = boardData.last_move || '';
  for (let y=0;y<8;y++) for (let x=0;x<8;x++) {
-  const file=flip?7-x:x, rank=flip?y+1:8-y, sq=String.fromCharCode(97+file)+rank, ch=cells[sq], b=document.createElement('button');
-  b.type='button'; b.className='square '+((file+rank)%2?'light':'dark')+(ch?(ch===ch.toUpperCase()?' white':' black'):''); b.dataset.square=sq;
-  b.setAttribute('aria-label',sq+(ch?' '+(ch===ch.toUpperCase()?'white ':'black ')+({k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[ch.toLowerCase()]):' empty'));
+  const file=flip?7-x:x, rank=flip?y+1:8-y, sq=String.fromCharCode(97+file)+rank, ch=cells[sq], b=squares[y*8+x];
+  let cls='square '+((file+rank)%2?'light':'dark')+(ch?(ch===ch.toUpperCase()?' white':' black'):'');
+  if(last&&(sq===last.slice(0,2)||sq===last.slice(2,4)))cls+=' last'; if(sq===selected)cls+=' selected'; if(selected&&(boardData.legal||[]).some(m=>m.startsWith(selected+sq)))cls+=' target';
+  if(b.className!==cls)b.className=cls;
+  const label=sq+(ch?' '+(ch===ch.toUpperCase()?'white ':'black ')+({k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[ch.toLowerCase()]):' empty');
+  // The label names the square and its piece, so the rest is unchanged when it is.
+  if(b.getAttribute('aria-label')===label)continue;
+  b.setAttribute('aria-label',label); b.dataset.square=sq; b.textContent='';
   // The square's name comes from the label above, so the glyph and the coordinate are drawn
   // for the eye only; leaving them exposed made the visible text disagree with the name (#284).
   if(ch){const span=document.createElement('span');span.textContent=pieces[ch];span.setAttribute('aria-hidden','true');b.append(span);}
   if(x===0||y===7)b.dataset.coord=y===7?sq[0]:sq[1];
-  b.onclick=()=>clickSquare(sq); if(last&&(sq===last.slice(0,2)||sq===last.slice(2,4)))b.classList.add('last'); if(sq===selected)b.classList.add('selected'); if(selected&&(boardData.legal||[]).some(m=>m.startsWith(selected+sq)))b.classList.add('target'); buttons.push(b);
  }
- $('board').replaceChildren(...buttons);
 }
 function clickSquare(sq) {
  if(busy)return; const legal=boardData.legal||[];
