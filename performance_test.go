@@ -86,6 +86,21 @@ func TestEveryMoveAnalysedAndAccurateProgress(t *testing.T) {
 		})
 	}
 }
+func TestLateGamesInFullBuildStayCached(t *testing.T) {
+	long := longGame(t, "White")
+	games := make([]rawGame, 50)
+	for i := range games {
+		// A different move number makes every position distinct; the last game repeats the one before.
+		games[i].PGN = fmt.Sprintf("[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 %d\"]\n%s", 1+100*min(i, 48), long.PGN)
+	}
+	e := &fakeEngine{}
+	if _, err := buildProfile(context.Background(), games, "Target", e, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := 49 * 120; e.calls != want {
+		t.Fatalf("searched %d positions, want %d", e.calls, want)
+	}
+}
 func TestProgressMessageCountsGamesAndPositions(t *testing.T) {
 	head := strings.Split(demo, "1. e4")[0]
 	short := rawGame{PGN: head + "1. e4 e5 2. Nf3 1-0"}
