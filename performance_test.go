@@ -93,7 +93,7 @@ func TestLateGamesInFullBuildStayCached(t *testing.T) {
 		// A different move number makes every position distinct; the last game repeats the one before.
 		games[i].PGN = fmt.Sprintf("[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 %d\"]\n%s", 1+100*min(i, 48), long.PGN)
 	}
-	e := &budgetEngine{}
+	e := &fakeEngine{}
 	if _, err := buildProfile(context.Background(), games, "Target", e, nil); err != nil {
 		t.Fatal(err)
 	}
