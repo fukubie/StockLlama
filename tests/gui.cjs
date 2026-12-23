@@ -175,9 +175,12 @@ const path = require('node:path');
   await page.locator('#toggleCoach').click();
   assert.equal(await page.locator('#toggleCoach').getAttribute('aria-expanded'), 'true');
   assert(Number(await page.locator('#puzzleCount').textContent()) > 0);
+  const e4 = await page.locator('[data-square=e4]').elementHandle();
   await page.locator('[data-square=e2]').click();
   await page.locator('[data-square=e4]').click();
   await page.waitForFunction(() => document.querySelector('#workStatus').textContent.includes('learned'));
+  // Squares are updated in place, not rebuilt (#251).
+  assert(await e4.evaluate(b => b === document.querySelector('[data-square=e4]') && b.textContent !== ''));
   // The last move's from and to squares are highlighted; the highlight follows the next move and a new game clears it (#252).
   const lastSquares = () => page.locator('#board .square.last').evaluateAll(bs => bs.map(b => b.dataset.square).sort());
   const lastMove = () => page.evaluate(() => boardData.last_move);
