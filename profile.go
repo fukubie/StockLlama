@@ -30,6 +30,11 @@ const drillDrop = 10
 // drillLoss is the least centipawn loss recorded when a forced mate gets much longer.
 const drillLoss = 120
 
+// maxCachedEvals caps the evaluations one profile build keeps. A build caches
+// up to one position per ply plus the start, and games have no ply limit, so 50
+// games of 100 plies need about 5,000; 16384 leaves room for 50 averaging 327.
+const maxCachedEvals = 16384
+
 // habitMin is the number of matching saved mistakes at or above which a
 // pattern counts as a habit rather than a single example.
 const habitMin = 2
@@ -747,7 +752,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			return value, nil
 		}
 		value, err := e.Analyse(fen, 10)
-		if err == nil && len(cache) < 4096 {
+		if err == nil && len(cache) < maxCachedEvals {
 			cache[fen] = value
 		}
 		return value, err
