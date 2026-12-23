@@ -100,7 +100,8 @@ const path = require('node:path');
   await page.locator('#site').selectOption('chesscom');
   // The site picker reaches preview and learn, and changing it needs a new preview. Mocked so no site is contacted.
   const sent = [];
-  await page.route('**/api/preview', route => { sent.push(['preview', route.request().postDataJSON()]); return route.fulfill({json:{available:2,cached:false,recommended:1}}); });
+  let sample = {available:60,cached:false,recommended:20};
+  await page.route('**/api/preview', route => { sent.push(['preview', route.request().postDataJSON()]); return route.fulfill({json:sample}); });
   await page.route('**/api/learn', route => { sent.push(['learn', route.request().postDataJSON()]); return route.fulfill({json:{}}); });
   await page.route('**/api/progress', route => route.fulfill({json:{busy:false,percent:0,message:'Cancelled'}}));
   assert.equal(await page.locator('#site').inputValue(), 'chesscom');
@@ -108,11 +109,17 @@ const path = require('node:path');
   await page.locator('#username').fill('PracticePartner');
   await page.locator('#learnButton').click();
   await page.locator('#samplePanel').waitFor({state:'visible'});
+  // The limit defaults to the recommendation and allows every available game, up to 50.
+  assert.equal(await page.locator('#limit').getAttribute('max'), '50');
+  assert.equal(await page.locator('#limit').inputValue(), '20');
+  sample = {available:2,cached:false,recommended:1};
   await page.locator('#site').selectOption('chesscom');
   await page.locator('#samplePanel').waitFor({state:'hidden'});
   await page.locator('#site').selectOption('lichess');
   await page.locator('#learnButton').click();
   await page.locator('#samplePanel').waitFor({state:'visible'});
+  assert.equal(await page.locator('#limit').getAttribute('max'), '2');
+  assert.equal(await page.locator('#limit').inputValue(), '1');
   await page.locator('#analyseButton').click();
   await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
   // With the "Also include" row empty, the learn request is unchanged.

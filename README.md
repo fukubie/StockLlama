@@ -59,7 +59,7 @@ The attestation proves that the release workflow in this repository built the fi
 Pick Chess.com or Lichess as the site
 Enter a username and fetch recent games
 The app recommends up to 20 games based on the sample
-You can reduce that number before analysis
+You can choose up to 50 games before analysis and more games take longer
 The percentage shows completed analysis work
 
 Recent imports are cached for one day and can be reused offline
