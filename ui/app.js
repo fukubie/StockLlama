@@ -77,8 +77,8 @@ async function preview(file) {
   if (r.exists && !confirm('Replace saved player '+JSON.parse(input.content).username+' with this profile')) { $('homeStatus').textContent = 'Import cancelled'; return; }
   await api('learn',input); await waitForJob(); return;
  }
- sampleUser = username; sampleSite = input.site; $('limit').max = r.recommended; $('limit').value = r.recommended;
- $('sampleText').textContent = `${r.available} games in this sample We recommend ${r.recommended} for a quick analysis`;
+ sampleUser = username; sampleSite = input.site; $('limit').max = Math.min(50, r.available); $('limit').value = r.recommended;
+ $('sampleText').textContent = `${r.available} games in this sample We recommend ${r.recommended}`;
  $('samplePanel').hidden = false; $('homeStatus').textContent = r.cached ? 'Using saved games No download needed' : 'Games ready';
 }
 function openRoom() {
@@ -131,7 +131,7 @@ function chatMessage(text, user=false) { const p=document.createElement('p');p.c
 $('learnForm').onsubmit=e=>{e.preventDefault();action(()=>preview());};
 $('username').oninput=$('site').onchange=()=>{$('samplePanel').hidden=true;sampleUser='';};
 // A second account sends accounts, which builds the profile from games stored by sync; the server's error says when none are stored.
-$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error('Use the recommendation or a smaller number');const other=$('otherUsername').value.trim();await api('learn',other?{accounts:[{site:sampleSite||'chesscom',username:sampleUser},{site:$('otherSite').value,username:other}],limit}:{username:sampleUser,site:sampleSite,limit});await waitForJob();});
+$('analyseButton').onclick=()=>action(async()=>{if(sampleUser!==$('username').value.trim())throw Error('Fetch games for this username first');const limit=Number($('limit').value);if(!Number.isInteger(limit)||limit<1||limit>Number($('limit').max))throw Error(`Choose from 1 to ${$('limit').max} games`);const other=$('otherUsername').value.trim();await api('learn',other?{accounts:[{site:sampleSite||'chesscom',username:sampleUser},{site:$('otherSite').value,username:other}],limit}:{username:sampleUser,site:sampleSite,limit});await waitForJob();});
 $('importButton').onclick=()=>action(async()=>{const file=$('importFile').files[0];if(!file)throw Error('Choose a file first');await preview(file);});
 // The saved list shows Lichess players as "<username> (Lichess)"; usernames have no spaces.
 const savedPlayer=name=>{const m=/^(\S+) \(Lichess\)$/.exec(name);return m?{username:m[1],site:'lichess'}:{username:name};};
