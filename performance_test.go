@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestEveryMoveAnalysedAndAccurateProgress(t *testing.T) {
 	for _, color := range []string{"White", "Black"} {
 		t.Run(color, func(t *testing.T) {
 			last, total := 0, 0
-			p, err := buildProfile(context.Background(), []rawGame{longGame(t, color)}, "Target", &budgetEngine{}, func(done, n int) {
+			p, err := buildProfile(context.Background(), []rawGame{longGame(t, color)}, "Target", &budgetEngine{}, func(done, n int, _ string) {
 				if done < last || done > n {
 					t.Fatal("invalid progress")
 				}
@@ -83,6 +84,31 @@ func TestEveryMoveAnalysedAndAccurateProgress(t *testing.T) {
 				t.Fatal(p.Analysed, last, total)
 			}
 		})
+	}
+}
+func TestProgressMessageCountsGamesAndPositions(t *testing.T) {
+	head := strings.Split(demo, "1. e4")[0]
+	short := rawGame{PGN: head + "1. e4 e5 2. Nf3 1-0"}
+	variant := rawGame{PGN: "[Variant \"Atomic\"]\n" + short.PGN}
+	games := []rawGame{short, {PGN: demo, Rules: "chess960"}, variant, short, variant}
+	var got []string
+	_, err := buildProfile(context.Background(), games, "Target", &budgetEngine{}, func(done, total int, message string) {
+		got = append(got, fmt.Sprintf("%d/%d %s", done, total, message))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Skipped games keep their number but add no positions.
+	want := []string{
+		"0/8 Analysing game 1 of 5, 0 positions",
+		"1/8 Analysing game 1 of 5, 1 positions",
+		"2/8 Analysing game 1 of 5, 2 positions",
+		"3/8 Analysing game 4 of 5, 3 positions",
+		"4/8 Analysing game 4 of 5, 4 positions",
+		"8/8 Analysing game 5 of 5, 4 positions",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("progress = %q, want %q", got, want)
 	}
 }
 func TestRecommendationSkipsUnreadableGames(t *testing.T) {
