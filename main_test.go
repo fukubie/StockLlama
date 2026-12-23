@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -984,7 +985,10 @@ func TestCheckAddr(t *testing.T) {
 }
 
 // slowEngine blocks each search until the test sends on release.
-type slowEngine struct{ searching, release chan struct{} }
+type slowEngine struct {
+	searching, release chan struct{}
+	closed             atomic.Bool
+}
 
 func (e *slowEngine) Analyse(fen string, ms int) (evaluation, error) {
 	e.searching <- struct{}{}
@@ -996,7 +1000,7 @@ func (e *slowEngine) Analyse(fen string, ms int) (evaluation, error) {
 	return evaluation{Move: g.ValidMoves()[0].String()}, nil
 }
 func (e *slowEngine) TopMoves(string, int, int) ([]string, error) { return nil, nil }
-func (e *slowEngine) Close()                                      {}
+func (e *slowEngine) Close()                                      { e.closed.Store(true) }
 
 func expectQuickState(t *testing.T, a *app) {
 	t.Helper()
