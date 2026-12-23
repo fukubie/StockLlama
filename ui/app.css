@@ -41,7 +41,7 @@ input,select{border:1px solid var(--border-input);background:var(--surface);bord
 .progress{width:100%;accent-color:var(--accent);height:7px}
 .workspace{display:grid;grid-template-columns:minmax(320px,510px) 1fr;gap:28px;align-items:start}
 .board{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:5px solid var(--board-frame);border-radius:4px;overflow:hidden}
-.square{position:relative;border:0;border-radius:0;padding:0;display:flex;justify-content:center;align-items:center;font:clamp(23px,4.9vw,46px)/1 "Segoe UI Symbol","Apple Symbols",serif;aspect-ratio:1;min-width:0}
+.square{position:relative;border:0;border-radius:0;padding:0;display:flex;justify-content:center;align-items:center;font:clamp(23px,4.9vw,46px)/1 "Segoe UI Symbol","Apple Symbols",serif;aspect-ratio:1;min-width:0;transition:none}
 .square:focus-visible{outline-offset:-3px}
 .square.light{background:var(--sq-light)}
 .square.dark{background:var(--sq-dark)}
