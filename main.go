@@ -416,11 +416,11 @@ func (a *app) learn(ctx context.Context, site, username string, accounts []accou
 			return err
 		}
 		defer e.Close()
-		p, err = buildProfile(ctx, games, username, e, func(done, total int) {
+		p, err = buildProfile(ctx, games, username, e, func(done, total int, message string) {
 			a.mu.Lock()
 			a.job.Done = done
 			a.job.Total = total
-			a.job.Message = "Analysing moves"
+			a.job.Message = message
 			a.job.Percent = min(99, 10+done*89/max(1, total))
 			a.mu.Unlock()
 		})

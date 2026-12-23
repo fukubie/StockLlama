@@ -700,7 +700,7 @@ func openingFromECOURL(raw string) string {
 	}
 	return strings.Join(words, " ")
 }
-func buildProfile(ctx context.Context, games []rawGame, username string, e analyser, progress func(int, int)) (*profile, error) {
+func buildProfile(ctx context.Context, games []rawGame, username string, e analyser, progress func(done, total int, message string)) (*profile, error) {
 	if !usernameRE.MatchString(username) {
 		return nil, fmt.Errorf("enter a valid target username")
 	}
@@ -738,8 +738,11 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		total += n
 	}
 	done := 0
+	message := func(game int) string {
+		return fmt.Sprintf("Analysing game %d of %d, %d positions", game, len(games), done)
+	}
 	if progress != nil {
-		progress(0, total)
+		progress(0, total, message(1))
 	}
 	drills := map[string]int{} // position key to index in p.Puzzles
 	cache := map[string]evaluation{}
@@ -849,7 +852,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			}
 			done++
 			if progress != nil {
-				progress(done, total)
+				progress(done, total, message(i+1))
 			}
 		}
 	}
@@ -859,7 +862,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		return nil, fmt.Errorf("no standard games found for %s; match the PGN White or Black name", username)
 	}
 	if progress != nil {
-		progress(total, total)
+		progress(total, total, message(len(games)))
 	}
 	return p, nil
 }
