@@ -1,4 +1,4 @@
-:root{font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#262421;--surface:#1e1d1b;--surface-2:#3c3a37;--border:#55524e;--border-file:#7a766f;--text:#e8e6e3;--muted:#b0ada8;--accent:#5cb3dc;--on-accent:#1e1d1b;--danger:#f28b82;--danger-strong:#7f2e26;--focus:#9ad4f0;--focus-board:#1f3d2c;--board-frame:#31513e;--sq-light:#e8ecde;--sq-dark:#839b7b;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#dfcf75;--hl-last:rgba(255,213,0,.45);--target-dot:#223e39a8;--target-ring:#234c37a0;--coord:#23402d;--backdrop:#000000a0;--chat-user:#24404f;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
+:root{font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#262421;--surface:#1e1d1b;--surface-2:#3c3a37;--border:#55524e;--border-file:#7a766f;--text:#e8e6e3;--muted:#b0ada8;--accent:#5cb3dc;--on-accent:#1e1d1b;--danger:#f28b82;--danger-strong:#7f2e26;--focus:#9ad4f0;--focus-board:#1f3d2c;--board-shadow:rgba(0,0,0,.5);--sq-light:#eeeed2;--sq-dark:#769656;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#f6f669cc;--hl-last:rgba(255,213,0,.45);--target-dot:rgba(0,0,0,.25);--target-ring:#234c37a0;--coord:#23402d;--backdrop:#000000a0;--chat-user:#24404f;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
 *{box-sizing:border-box}
 body{margin:0}
 .skip-link{position:absolute;left:var(--space-2);top:-100px;z-index:10;padding:9px 15px;border-radius:7px;background:var(--surface);color:var(--accent);border:1px solid var(--border)}
@@ -41,7 +41,7 @@ input,select{border:1px solid var(--border);background:var(--surface);border-rad
 .error{color:var(--danger)}
 .progress{width:100%;accent-color:var(--accent);height:7px}
 .workspace{display:grid;grid-template-columns:minmax(320px,510px) 1fr;gap:28px;align-items:start}
-.board{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:5px solid var(--board-frame);border-radius:4px;overflow:hidden}
+.board{width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border-radius:4px;box-shadow:0 6px 24px var(--board-shadow);overflow:hidden}
 .square{position:relative;border:0;border-radius:0;padding:0;display:flex;justify-content:center;align-items:center;font:clamp(23px,4.9vw,46px)/1 "Segoe UI Symbol","Apple Symbols",serif;aspect-ratio:1;min-width:0;transition:none}
 .square:focus-visible{outline-offset:-3px;outline-color:var(--focus-board)}
 .square.light{background:var(--sq-light)}
@@ -49,11 +49,15 @@ input,select{border:1px solid var(--border);background:var(--surface);border-rad
 .square.white{color:var(--piece-white);text-shadow:0 1px 2px var(--piece-outline),1px 0 var(--piece-outline),-1px 0 var(--piece-outline)}
 .square.black{color:var(--piece-black)}
 .square.last{background-image:linear-gradient(var(--hl-last),var(--hl-last))}
-.square.selected{background:var(--hl-select)}
+.square.selected{background-image:linear-gradient(var(--hl-select),var(--hl-select))}
 .square.check{background-image:radial-gradient(circle,#f00 20%,#f000 75%)}
+.square.check.selected{background-image:radial-gradient(circle,#f00 20%,#f000 75%),linear-gradient(var(--hl-select),var(--hl-select))}
 .square.target:after{content:"";width:20%;height:20%;border-radius:50%;background:var(--target-dot);position:absolute}
 .square.target:has(span):after{width:86%;height:86%;background:transparent;border:4px solid var(--target-ring)}
-.square[data-coord]:before{content:attr(data-coord);position:absolute;font:10px system-ui;left:3px;bottom:2px;color:var(--coord);text-shadow:none}
+.square[data-coord]:before{content:attr(data-coord);position:absolute;font:bold 11px system-ui;left:3px;bottom:2px;text-shadow:none}
+.square.light:before{color:var(--sq-dark)}
+.square.dark:before{color:var(--sq-light)}
+.square.last:before,.square.selected:before{color:var(--coord)}
 .tabs{display:flex;gap:var(--space-1);margin:0 0 20px}
 .tabs button.active{background:var(--surface-2);border-color:var(--accent)}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}
