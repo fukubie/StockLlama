@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"os/exec"
@@ -76,6 +77,7 @@ func (s settings) engineOptions() engineOptions {
 
 func newEngine(path string, opt engineOptions) (*engine, error) {
 	if path == "" {
+		slog.Error("engine start failed", "cause", "no engine path set")
 		return nil, fmt.Errorf("stockfish not found. Install it in Settings")
 	}
 	if abs, e := filepath.Abs(path); e == nil {
@@ -97,6 +99,7 @@ func newEngine(path string, opt engineOptions) (*engine, error) {
 	}
 	if err = cmd.Start(); err != nil {
 		cancel()
+		slog.Error("engine start failed", "cause", errorCause(err))
 		return nil, fmt.Errorf("cannot start Stockfish: %w", err)
 	}
 	e := &engine{cmd, in, make(chan string, 256), cancel}
@@ -129,8 +132,11 @@ func newEngine(path string, opt engineOptions) (*engine, error) {
 	}
 	if err != nil {
 		e.Close()
+		// send and until return only fixed text and pipe errors, so err is safe to log.
+		slog.Error("engine start failed", "cause", err)
 		return nil, err
 	}
+	slog.Info("engine started")
 	return e, nil
 }
 func (e *engine) send(s string) error {

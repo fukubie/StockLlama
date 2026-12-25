@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,7 @@ func (a *app) withEngine(search func(searchEngine) error) error {
 	a.engineMu.Lock()
 	defer a.engineMu.Unlock()
 	if a.playEngine != nil && (a.playPath != path || a.playOptions != opt) {
+		slog.Info("engine restarting", "reason", "settings changed")
 		a.playEngine.Close()
 		a.playEngine = nil
 	}
@@ -137,6 +139,8 @@ func (a *app) withEngine(search func(searchEngine) error) error {
 	}
 	err := search(a.playEngine)
 	if err != nil {
+		// Searches return only fixed text and pipe errors, so err is safe to log.
+		slog.Error("engine search failed, restarting on next use", "cause", err)
 		a.playEngine.Close()
 		a.playEngine = nil
 	}

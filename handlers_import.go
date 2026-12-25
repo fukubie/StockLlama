@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -270,6 +271,7 @@ func (a *app) handleGamesPGN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		slog.Error("request failed", "status", http.StatusInternalServerError, "route", r.Pattern, "cause", errorCause(err))
 		http.Error(w, "cannot read stored games", http.StatusInternalServerError)
 		return
 	}
