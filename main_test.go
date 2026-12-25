@@ -312,7 +312,7 @@ func TestStateJSONKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("board = %T, want object", got["board"])
 	}
-	expectKeys(t, "board", board, "fen", "history", "human", "last_move", "legal", "message", "outcome", "turn")
+	expectKeys(t, "board", board, "check", "fen", "history", "human", "last_move", "legal", "message", "outcome", "turn")
 	if history, ok := board["history"].([]any); !ok || len(history) != 0 || board["last_move"] != "" {
 		t.Fatalf("history = %v, last_move = %v, want [] and empty", board["history"], board["last_move"])
 	}
@@ -565,6 +565,45 @@ func TestBoardHistory(t *testing.T) {
 	}
 	if got.Board.LastMove != "c7c5" {
 		t.Fatalf("last_move = %q, want c7c5", got.Board.LastMove)
+	}
+}
+
+func TestBoardCheck(t *testing.T) {
+	start := chess.StartingPosition().String()
+	for _, tc := range []struct {
+		name  string
+		fen   string
+		moves []string
+		want  string
+	}{
+		{"start", start, nil, ""},
+		{"after a quiet move", start, []string{"e2e4"}, ""},
+		{"after a checking move", start, []string{"e2e4", "f7f5", "d1h5"}, "e8"},
+		{"check blocked", start, []string{"e2e4", "f7f5", "d1h5", "g7g6"}, ""},
+		{"checkmate", start, []string{"f2f3", "e7e5", "g2g4", "d8h4"}, "e1"},
+		{"FEN with check", "4k3/8/8/8/8/8/4q3/4K3 w - - 0 1", nil, "e1"},
+		{"FEN with pawn check", "4k3/3P4/8/8/8/8/8/4K3 b - - 0 1", nil, "e8"},
+		{"FEN with check by a pinned knight", "4k3/8/8/8/4n3/8/3K4/4R3 w - - 0 1", nil, "d2"},
+		{"FEN stalemate", "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newApp(t.TempDir())
+			game, err := gameAt(tc.fen)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.game = game
+			for _, uci := range tc.moves {
+				m, err := legalMove(a.game.Position(), uci)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.game.Move(m)
+			}
+			if got := a.board("").Check; got != tc.want {
+				t.Fatalf("check = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 func TestPlayColor(t *testing.T) {

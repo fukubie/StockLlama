@@ -294,6 +294,8 @@ type drillResponse struct {
 	WinDrop int `json:"win_drop"`
 }
 type boardResponse struct {
+	// Check is the square of the king in check, or empty.
+	Check   string        `json:"check"`
 	Fen     string        `json:"fen"`
 	History []historyMove `json:"history"`
 	Human   string        `json:"human"`
@@ -341,7 +343,36 @@ func (a *app) board(message string) boardResponse {
 	if len(history) > 0 {
 		last = history[len(history)-1].UCI
 	}
-	return boardResponse{Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
+	return boardResponse{Check: checkedKing(pos), Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
+}
+
+// checkedKing returns the square of the side to move's king if it is in check.
+// The chess library keeps this private, so look for an enemy move that takes the
+// king. The enemy king is removed first because a pinned piece still gives check.
+func checkedKing(pos *chess.Position) string {
+	king := chess.NoSquare
+	pieces := pos.Board().SquareMap()
+	for sq, p := range pieces {
+		if p.Type() != chess.King {
+			continue
+		}
+		if p.Color() == pos.Turn() {
+			king = sq
+		} else {
+			delete(pieces, sq)
+		}
+	}
+	var enemy chess.Position
+	fen := fmt.Sprintf("%s %s - - 0 1", chess.NewBoard(pieces), pos.Turn().Other())
+	if err := enemy.UnmarshalText([]byte(fen)); err != nil {
+		return ""
+	}
+	for _, m := range enemy.ValidMoves() {
+		if m.S2() == king {
+			return king.String()
+		}
+	}
+	return ""
 }
 
 // begin runs fn in the background as the only job. Callers must hold a.mu.

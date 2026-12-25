@@ -475,6 +475,36 @@ const path = require("node:path");
         boardData.last_move === "" && !document.body.hasAttribute("aria-busy"),
     );
     assert.deepEqual(await lastSquares(), []);
+    // A king in check is highlighted, also on a last-move or selected square, and the highlight clears with the check (#253).
+    // The engine's replies vary, so the checked position is set in the page.
+    assert.equal(await page.evaluate(() => boardData.check), "");
+    const checked = page.locator("#board .square.check");
+    assert.equal(await checked.count(), 0);
+    await page.evaluate(() => {
+      window.savedBoard = boardData;
+      boardData = {
+        ...boardData,
+        fen: "4k3/8/8/8/8/8/4q3/4K3 w - - 0 1",
+        check: "e1",
+        last_move: "d1e1",
+        legal: ["e1e2"],
+      };
+      renderSquares();
+    });
+    await page.locator("[data-square=e1]").click();
+    assert.equal(await checked.getAttribute("data-square"), "e1");
+    assert.match(await checked.getAttribute("class"), / last check selected$/);
+    assert.match(
+      await checked.evaluate((b) => getComputedStyle(b).backgroundImage),
+      /^radial-gradient/,
+    );
+    await page.locator("#board").screenshot({ path: "test-results/check.png" });
+    await page.evaluate(() => {
+      boardData = window.savedBoard;
+      selected = "";
+      renderSquares();
+    });
+    assert.equal(await checked.count(), 0);
     await page.locator("#drillTab").click();
     await page.waitForFunction(() =>
       /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
