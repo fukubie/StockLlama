@@ -378,17 +378,24 @@ function renderSquares() {
         (ch ? (ch === ch.toUpperCase() ? " white" : " black") : "");
       if (last && (sq === last.slice(0, 2) || sq === last.slice(2, 4)))
         cls += " last";
-      if (sq === selected) cls += " selected";
+      if (sq === boardData.check) cls += " check";
+      let state = "";
+      if (sq === selected) {
+        cls += " selected";
+        state = ", selected";
+      }
       if (
         selected &&
         (boardData.legal || []).some((m) => m.startsWith(selected + sq))
-      )
+      ) {
         cls += " target";
+        state = ", legal move";
+      }
       if (b.className !== cls) b.className = cls;
       const label =
         sq +
         (ch
-          ? " " +
+          ? ", " +
             (ch === ch.toUpperCase() ? "white " : "black ") +
             {
               k: "king",
@@ -398,8 +405,9 @@ function renderSquares() {
               n: "knight",
               p: "pawn",
             }[ch.toLowerCase()]
-          : " empty");
-      // The label names the square and its piece, so the rest is unchanged when it is.
+          : ", empty") +
+        state;
+      // The label names the square, its piece and its state, so the rest is unchanged when it is.
       if (b.getAttribute("aria-label") === label) continue;
       b.setAttribute("aria-label", label);
       b.dataset.square = sq;

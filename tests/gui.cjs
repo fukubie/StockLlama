@@ -1,4 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
+// Defined by ui/app.js and used inside page.evaluate:
+/* global boardData, openRoom, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -57,7 +59,9 @@ const path = require("node:path");
       if (r.url().endsWith("/api/progress")) {
         try {
           percentages.push((await r.json()).percent);
-        } catch {}
+        } catch {
+          // The page can navigate away before the body is read.
+        }
       }
     });
     await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
@@ -410,11 +414,29 @@ const path = require("node:path");
     );
     assert(Number(await page.locator("#puzzleCount").textContent()) > 0);
     const e4 = await page.locator("[data-square=e4]").elementHandle();
+    // Each square's accessible name gives its piece and state, without the glyph or coordinate (#258).
+    const named = async (...names) => {
+      for (const name of names)
+        assert.equal(
+          await page
+            .locator("#board")
+            .getByRole("button", { name, exact: true })
+            .count(),
+          1,
+          name,
+        );
+    };
+    await named("e2, white pawn", "e4, empty");
+    await page.locator("[data-square=e2]").click();
+    await named("e2, white pawn, selected", "e4, empty, legal move");
+    await page.locator("[data-square=e5]").click();
+    await named("e2, white pawn", "e4, empty");
     await page.locator("[data-square=e2]").click();
     await page.locator("[data-square=e4]").click();
     await page.waitForFunction(() =>
       document.querySelector("#workStatus").textContent.includes("learned"),
     );
+    await named("e2, empty", "e4, white pawn");
     // Squares are updated in place, not rebuilt (#251).
     assert(
       await e4.evaluate(
@@ -453,6 +475,38 @@ const path = require("node:path");
         boardData.last_move === "" && !document.body.hasAttribute("aria-busy"),
     );
     assert.deepEqual(await lastSquares(), []);
+    // A king in check is highlighted, also on a last-move or selected square, and the highlight clears with the check (#253).
+    // The engine's replies vary, so the checked position is mocked.
+    const checked = page.locator("#board .square.check");
+    assert.equal(await checked.count(), 0);
+    await page.route("**/api/play", async (route) => {
+      const r = await route.fetch();
+      return route.fulfill({
+        response: r,
+        json: {
+          ...(await r.json()),
+          fen: "4k3/8/8/8/8/8/4q3/4K3 w - - 0 1",
+          check: "e1",
+          last_move: "d1e1",
+          legal: ["e1e2"],
+        },
+      });
+    });
+    await page.locator("#newGame").click();
+    await checked.waitFor();
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await page.locator("[data-square=e1]").click();
+    assert.equal(await checked.getAttribute("data-square"), "e1");
+    assert.match(await checked.getAttribute("class"), / last check selected$/);
+    assert.match(
+      await checked.evaluate((b) => getComputedStyle(b).backgroundImage),
+      /^radial-gradient/,
+    );
+    await page.locator("#board").screenshot({ path: "test-results/check.png" });
+    await page.unroute("**/api/play");
+    await page.locator("#newGame").click();
+    await checked.waitFor({ state: "detached" });
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     await page.locator("#drillTab").click();
     await page.waitForFunction(() =>
       /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
@@ -666,7 +720,9 @@ const path = require("node:path");
           "test-results/failure.txt",
           `${e && e.stack ? e.stack : e}\nURL: ${page.url()}\n`,
         );
-      } catch {}
+      } catch {
+        // Saving the artifacts must not hide the original error.
+      }
     }
     throw e;
   } finally {
