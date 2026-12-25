@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -111,6 +112,9 @@ func modelRequest(ctx context.Context, s settings, method, path string, payload 
 	}
 	res, err := modelClient.Do(req)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return context.Canceled // the browser left, so the service is not at fault
+		}
 		return unreachableError{fmt.Errorf("cannot reach the selected model service; check endpoint and whether it is running")}
 	}
 	defer res.Body.Close()

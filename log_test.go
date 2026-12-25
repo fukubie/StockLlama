@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -128,4 +129,28 @@ func TestEngineRestartsAreLogged(t *testing.T) {
 		t.Fatal("search succeeded")
 	}
 	expectLogs(t, logs, "restarting on next use", "stockfish search timed out")
+}
+
+func TestAbandonedCoachRequestIsNotLoggedAsFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // so the server notices the disconnect
+		cancel()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(server.Close)
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	a.settings = settings{Provider: "api", Endpoint: server.URL, Model: "test"}
+	logs := captureLogs(t)
+	r := httptest.NewRequestWithContext(ctx, "POST", "http://127.0.0.1/api/coach", strings.NewReader("{}"))
+	r.Header.Set("X-StockLlama", a.token)
+	a.handler().ServeHTTP(httptest.NewRecorder(), r)
+	if ctx.Err() == nil {
+		t.Fatal("the model service was never called")
+	}
+	if strings.Contains(logs.String(), "request failed") {
+		t.Errorf("abandoned request logged as a failure:\n%s", logs)
+	}
 }
