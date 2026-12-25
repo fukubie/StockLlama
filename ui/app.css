@@ -50,6 +50,7 @@ input,select{border:1px solid var(--border);background:var(--surface);border-rad
 .square.black{color:var(--piece-black)}
 .square.last{background-image:linear-gradient(var(--hl-last),var(--hl-last))}
 .square.selected{background:var(--hl-select)}
+.square.check{background-image:radial-gradient(circle,#f00 20%,#f000 75%)}
 .square.target:after{content:"";width:20%;height:20%;border-radius:50%;background:var(--target-dot);position:absolute}
 .square.target:has(span):after{width:86%;height:86%;background:transparent;border:4px solid var(--target-ring)}
 .square[data-coord]:before{content:attr(data-coord);position:absolute;font:10px system-ui;left:3px;bottom:2px;color:var(--coord);text-shadow:none}

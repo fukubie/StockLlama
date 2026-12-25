@@ -378,6 +378,7 @@ function renderSquares() {
         (ch ? (ch === ch.toUpperCase() ? " white" : " black") : "");
       if (last && (sq === last.slice(0, 2) || sq === last.slice(2, 4)))
         cls += " last";
+      if (sq === boardData.check) cls += " check";
       let state = "";
       if (sq === selected) {
         cls += " selected";

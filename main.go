@@ -294,6 +294,8 @@ type drillResponse struct {
 	WinDrop int `json:"win_drop"`
 }
 type boardResponse struct {
+	// Check is the square of the king in check, or empty.
+	Check   string        `json:"check"`
 	Fen     string        `json:"fen"`
 	History []historyMove `json:"history"`
 	Human   string        `json:"human"`
@@ -334,14 +336,22 @@ func (a *app) board(message string) boardResponse {
 	}
 	history := []historyMove{}
 	positions := a.game.Positions()
-	for i, m := range a.game.Moves() {
+	played := a.game.Moves()
+	for i, m := range played {
 		history = append(history, historyMove{SAN: (chess.AlgebraicNotation{}).Encode(positions[i], m), UCI: m.String(), FEN: positions[i+1].String()})
 	}
-	last := ""
+	last, check := "", ""
 	if len(history) > 0 {
 		last = history[len(history)-1].UCI
+		if played[len(played)-1].HasTag(chess.Check) {
+			for sq, p := range pos.Board().SquareMap() {
+				if p.Type() == chess.King && p.Color() == pos.Turn() {
+					check = sq.String()
+				}
+			}
+		}
 	}
-	return boardResponse{Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
+	return boardResponse{Check: check, Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
 }
 
 // begin runs fn in the background as the only job. Callers must hold a.mu.
