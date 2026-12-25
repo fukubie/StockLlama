@@ -1,309 +1,694 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
-const { chromium } = require('playwright');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 (async () => {
- const options = { headless: true };
- if (process.env.CHROME_PATH) options.executablePath = process.env.CHROME_PATH;
- else if (process.platform === 'win32') options.executablePath = path.join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe');
- const browser = await chromium.launch(options);
- let page, originalSettings;
- try {
-  page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
-  const errors = [];
-  const percentages = [];
-  page.on('pageerror', e => errors.push(e.message));
-  // Chrome reports every CSP violation (such as a blocked inline style) as a console message.
-  const cspViolations = [];
-  page.on('console', m => { if (m.text().includes('Content Security Policy')) cspViolations.push(m.text()); });
-  // An automated accessibility guard (#284). The CSP blocks addScriptTag, so the axe source runs
-  // through page.evaluate, and a serious or critical violation fails the suite.
-  const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-  const scanA11y = async where => {
-   await page.evaluate(axeSource);
-   const bad = await page.evaluate(async () => {
-    const r = await window.axe.run(document, { resultTypes: ['violations'] });
-    return r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
-     .map(v => `${v.id} (${v.impact}): ${v.nodes.length} node(s), first ${v.nodes[0].target.join(' ')}`);
-   });
-   assert.deepEqual(bad, [], `${where}: serious or critical accessibility violations`);
-  };
-  page.on('response', async r => { if(r.url().endsWith('/api/progress')) { try { percentages.push((await r.json()).percent); } catch {} } });
-  await page.goto(process.env.STOCKLLAMA_URL || 'http://127.0.0.1:8765');
-  originalSettings = await page.evaluate(() => fetch('/api/settings', {headers:{'X-StockLlama':document.querySelector('meta[name=session]').content}}).then(r=>r.json()));
-  await page.waitForFunction(() => document.querySelector('#engineNote').textContent.includes('Stockfish ready'));
-  await scanA11y('home');
-  // Skip link and landmarks: the first Tab reaches the skip link, Enter moves focus to main (#246).
-  const skip = page.locator('.skip-link');
-  assert.equal(await skip.evaluate(e => e.getBoundingClientRect().bottom <= 0), true);
-  await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('skip-link')), true);
-  await page.waitForFunction(() => document.querySelector('.skip-link').getBoundingClientRect().top >= 0);
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement.id === 'main');
-  assert.equal(await page.getByRole('complementary', {name:'Coach and notes', exact:true, includeHidden:true}).count(), 1);
-  for (const name of ['Player notes', 'Coach']) assert.equal(await page.getByRole('region', {name, exact:true, includeHidden:true}).count(), 1);
-  for (const view of ['#home', '#room']) assert.equal(await page.locator(view + ' h1').count(), 1);
-  // An older installed release shows the update note and the Update label; a matching or empty one keeps today's text.
-  for (const [release, note, label] of [['sf_17', 'Stockfish update available (sf_17 → sf_18). Open Settings to install it.', 'Update Stockfish'], ['sf_18', 'Stockfish ready', 'Install Stockfish'], ['', 'Stockfish ready', 'Install Stockfish']]) {
-   await page.route('**/api/state', async route => { const r = await route.fetch(); return route.fulfill({response:r, json:{...await r.json(), engine_installed:true, engine_release:release, engine_release_pinned:'sf_18'}}); });
-   await page.reload();
-   await page.waitForFunction(n => document.querySelector('#engineNote').textContent === n, note);
-   assert.equal(await page.locator('#installEngine').textContent(), label);
-   await page.unroute('**/api/state');
+  const options = { headless: true };
+  if (process.env.CHROME_PATH) options.executablePath = process.env.CHROME_PATH;
+  else if (process.platform === "win32")
+    options.executablePath = path.join(
+      process.env.PROGRAMFILES,
+      "Google",
+      "Chrome",
+      "Application",
+      "chrome.exe",
+    );
+  const browser = await chromium.launch(options);
+  let page, originalSettings;
+  try {
+    page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    const errors = [];
+    const percentages = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // Chrome reports every CSP violation (such as a blocked inline style) as a console message.
+    const cspViolations = [];
+    page.on("console", (m) => {
+      if (m.text().includes("Content Security Policy"))
+        cspViolations.push(m.text());
+    });
+    // An automated accessibility guard (#284). The CSP blocks addScriptTag, so the axe source runs
+    // through page.evaluate, and a serious or critical violation fails the suite.
+    const axeSource = fs.readFileSync(
+      require.resolve("axe-core/axe.min.js"),
+      "utf8",
+    );
+    const scanA11y = async (where) => {
+      await page.evaluate(axeSource);
+      const bad = await page.evaluate(async () => {
+        const r = await window.axe.run(document, {
+          resultTypes: ["violations"],
+        });
+        return r.violations
+          .filter((v) => v.impact === "serious" || v.impact === "critical")
+          .map(
+            (v) =>
+              `${v.id} (${v.impact}): ${v.nodes.length} node(s), first ${v.nodes[0].target.join(" ")}`,
+          );
+      });
+      assert.deepEqual(
+        bad,
+        [],
+        `${where}: serious or critical accessibility violations`,
+      );
+    };
+    page.on("response", async (r) => {
+      if (r.url().endsWith("/api/progress")) {
+        try {
+          percentages.push((await r.json()).percent);
+        } catch {}
+      }
+    });
+    await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
+    originalSettings = await page.evaluate(() =>
+      fetch("/api/settings", {
+        headers: {
+          "X-StockLlama": document.querySelector("meta[name=session]").content,
+        },
+      }).then((r) => r.json()),
+    );
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#engineNote")
+        .textContent.includes("Stockfish ready"),
+    );
+    await scanA11y("home");
+    // Skip link and landmarks: the first Tab reaches the skip link, Enter moves focus to main (#246).
+    const skip = page.locator(".skip-link");
+    assert.equal(
+      await skip.evaluate((e) => e.getBoundingClientRect().bottom <= 0),
+      true,
+    );
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.evaluate(() =>
+        document.activeElement.classList.contains("skip-link"),
+      ),
+      true,
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".skip-link").getBoundingClientRect().top >= 0,
+    );
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement.id === "main");
+    assert.equal(
+      await page
+        .getByRole("complementary", {
+          name: "Coach and notes",
+          exact: true,
+          includeHidden: true,
+        })
+        .count(),
+      1,
+    );
+    for (const name of ["Player notes", "Coach"])
+      assert.equal(
+        await page
+          .getByRole("region", { name, exact: true, includeHidden: true })
+          .count(),
+        1,
+      );
+    for (const view of ["#home", "#room"])
+      assert.equal(await page.locator(view + " h1").count(), 1);
+    // An older installed release shows the update note and the Update label; a matching or empty one keeps today's text.
+    for (const [release, note, label] of [
+      [
+        "sf_17",
+        "Stockfish update available (sf_17 → sf_18). Open Settings to install it.",
+        "Update Stockfish",
+      ],
+      ["sf_18", "Stockfish ready", "Install Stockfish"],
+      ["", "Stockfish ready", "Install Stockfish"],
+    ]) {
+      await page.route("**/api/state", async (route) => {
+        const r = await route.fetch();
+        return route.fulfill({
+          response: r,
+          json: {
+            ...(await r.json()),
+            engine_installed: true,
+            engine_release: release,
+            engine_release_pinned: "sf_18",
+          },
+        });
+      });
+      await page.reload();
+      await page.waitForFunction(
+        (n) => document.querySelector("#engineNote").textContent === n,
+        note,
+      );
+      assert.equal(await page.locator("#installEngine").textContent(), label);
+      await page.unroute("**/api/state");
+    }
+    await page.reload();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#engineNote")
+        .textContent.includes("Stockfish ready"),
+    );
+    await page.locator("#openSettings").click();
+    await page.locator("#settingsDialog").waitFor({ state: "visible" });
+    await scanA11y("settings dialog");
+    await page.locator("#provider").selectOption("ollama");
+    assert.equal(await page.locator("#useGPU").isEnabled(), true);
+    await page.locator("#useGPU").uncheck();
+    await page.locator("#provider").selectOption("api");
+    await page.locator("#endpoint").fill("https://example.com/v1");
+    await page.locator("#apiKey").fill("gui-test-secret");
+    await page.locator("#settingsForm button[type=submit]").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#settingsStatus").textContent.startsWith("Saved"),
+    );
+    const publicState = await page.evaluate(() =>
+      fetch("/api/state", {
+        headers: {
+          "X-StockLlama": document.querySelector("meta[name=session]").content,
+        },
+      }).then((r) => r.text()),
+    );
+    assert(!publicState.includes("gui-test-secret"));
+    assert(!publicState.includes(process.env.USERPROFILE));
+    assert.equal(
+      await page.evaluate(() => fetch("/api/settings").then((r) => r.status)),
+      403,
+    );
+    await page.locator("#clearKey").check();
+    await page.locator("#provider").selectOption("builtin");
+    await page.locator("#settingsForm button[type=submit]").click();
+    await page.waitForFunction(
+      () => document.querySelector("#apiKey").value === "",
+    );
+    await page.locator("#closeSettings").click();
+    // Sync all games sends the selected account, waits for the job and shows its result. Mocked so no site is contacted.
+    let syncBody, releaseSync;
+    const syncHeld = new Promise((r) => (releaseSync = r));
+    await page.route("**/api/sync", (route) => {
+      syncBody = route.request().postDataJSON();
+      return route.fulfill({ json: { started: true } });
+    });
+    await page.route("**/api/progress", async (route) => {
+      await syncHeld;
+      return route.fulfill({
+        json: {
+          busy: false,
+          percent: 100,
+          message: "Added 3 games (5 stored)",
+        },
+      });
+    });
+    await page.locator("#site").selectOption("lichess");
+    await page.locator("#username").fill("SyncPartner");
+    await page.locator("#syncButton").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#syncButton").disabled &&
+        document.querySelector("#learnButton").disabled,
+    );
+    releaseSync();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#homeStatus").textContent ===
+        "Added 3 games (5 stored)",
+    );
+    assert.deepEqual(syncBody, { site: "lichess", username: "SyncPartner" });
+    assert.equal(await page.locator("#syncButton").isEnabled(), true);
+    // Download games saves the stored PGN of the selected account.
+    let pgnRequest;
+    await page.route("**/api/games.pgn?*", (route) => {
+      pgnRequest = route.request();
+      return route.fulfill({
+        body: '[Event "Sync"]\n\n1. e4 *\n',
+        contentType: "application/x-chess-pgn",
+      });
+    });
+    const [pgnDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator("#downloadGames").click(),
+    ]);
+    assert.equal(pgnDownload.suggestedFilename(), "lichess-SyncPartner.pgn");
+    assert.equal(
+      new URL(pgnRequest.url()).search,
+      "?site=lichess&username=SyncPartner",
+    );
+    assert.equal(
+      pgnRequest.headers()["x-stockllama"],
+      await page.locator("meta[name=session]").getAttribute("content"),
+    );
+    assert(
+      fs
+        .readFileSync(await pgnDownload.path(), "utf8")
+        .startsWith('[Event "Sync"]'),
+    );
+    await page.unrouteAll();
+    await page.locator("#site").selectOption("chesscom");
+    // The site picker reaches preview and learn, and changing it needs a new preview. Mocked so no site is contacted.
+    const sent = [];
+    let sample = { available: 60, cached: false, recommended: 20 };
+    await page.route("**/api/preview", (route) => {
+      sent.push(["preview", route.request().postDataJSON()]);
+      return route.fulfill({ json: sample });
+    });
+    await page.route("**/api/learn", (route) => {
+      sent.push(["learn", route.request().postDataJSON()]);
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/api/progress", (route) =>
+      route.fulfill({
+        json: { busy: false, percent: 0, message: "Cancelled" },
+      }),
+    );
+    assert.equal(await page.locator("#site").inputValue(), "chesscom");
+    await page.locator("#site").selectOption("lichess");
+    await page.locator("#username").fill("PracticePartner");
+    await page.locator("#learnButton").click();
+    await page.locator("#samplePanel").waitFor({ state: "visible" });
+    // The limit defaults to the recommendation and allows every available game, up to 50.
+    assert.equal(await page.locator("#limit").getAttribute("max"), "50");
+    assert.equal(await page.locator("#limit").inputValue(), "20");
+    sample = { available: 2, cached: false, recommended: 1 };
+    await page.locator("#site").selectOption("chesscom");
+    await page.locator("#samplePanel").waitFor({ state: "hidden" });
+    await page.locator("#site").selectOption("lichess");
+    await page.locator("#learnButton").click();
+    await page.locator("#samplePanel").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#limit").getAttribute("max"), "2");
+    assert.equal(await page.locator("#limit").inputValue(), "1");
+    await page.locator("#analyseButton").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#homeStatus").textContent.startsWith("Cancelled"),
+    );
+    // With the "Also include" row empty, the learn request is unchanged.
+    assert.equal(await page.locator("#otherUsername").inputValue(), "");
+    assert.deepEqual(sent, [
+      ["preview", { site: "lichess", username: "PracticePartner" }],
+      ["preview", { site: "lichess", username: "PracticePartner" }],
+      ["learn", { username: "PracticePartner", site: "lichess", limit: 1 }],
+    ]);
+    // With it filled in, learn sends both accounts, the main one first.
+    await page.locator("#otherSite").selectOption("chesscom");
+    await page.locator("#otherUsername").fill("SparringFriend");
+    await Promise.all([
+      page.waitForResponse("**/api/learn"),
+      page.locator("#analyseButton").click(),
+    ]);
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    assert.deepEqual(sent.at(-1), [
+      "learn",
+      {
+        accounts: [
+          { site: "lichess", username: "PracticePartner" },
+          { site: "chesscom", username: "SparringFriend" },
+        ],
+        limit: 1,
+      },
+    ]);
+    // Linked accounts learn from stored games; with none stored, the server's error is shown.
+    await page.unroute("**/api/progress");
+    await page.route("**/api/progress", (route) =>
+      route.fulfill({
+        json: {
+          busy: false,
+          percent: 0,
+          message: "Failed",
+          error: "no stored games for these accounts; sync them first",
+        },
+      }),
+    );
+    await page.locator("#analyseButton").click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#toast.error")
+        ?.textContent.includes("no stored games"),
+    );
+    await page.locator("#otherUsername").fill("");
+    await page.locator("#toast").waitFor({ state: "hidden" });
+    await page.unrouteAll();
+    await page.locator("#site").selectOption("chesscom");
+    // Real offline PGN import through the file picker.
+    await page.locator("#username").fill("PracticePartner");
+    await page.locator("#importFile").setInputFiles("examples/demo.pgn");
+    await page.locator("#importButton").click();
+    await page.locator("#samplePanel").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#limit").inputValue(), "1");
+    // Cancel shows only while a job runs and returns to idle without an error.
+    assert.equal(await page.locator("#cancelButton").isVisible(), false);
+    await page.locator("#analyseButton").click();
+    await page.locator("#cancelButton").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#homeStatus").textContent.startsWith("Cancelled"),
+    );
+    await page.locator("#cancelButton").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("#room").isVisible(), false);
+    assert.equal(await page.locator("#toast.error").isVisible(), false);
+    await page.locator("#analyseButton").click();
+    await page.locator("#room").waitFor({ state: "visible", timeout: 120000 });
+    assert.equal(await page.locator("#homeStatus").textContent(), "Ready 100%");
+    assert.equal(await page.locator("#board button").count(), 64);
+    // Biggest leaks: hidden for a profile without tagged mistakes, shown above the facts for one with them (#314).
+    for (const id of ["#leaksTitle", "#leakHeadline", "#leaks"])
+      assert.equal(await page.locator(id).isVisible(), false);
+    const leaks = [
+      "You lose the most points in the middlegame (3/4 mistakes)",
+      "3 mistakes were hung pieces",
+    ];
+    await page.evaluate((leaks) => {
+      state.profile = {
+        ...state.profile,
+        headline: "Hung pieces in the middlegame",
+        leaks,
+      };
+      openRoom();
+    }, leaks);
+    assert.equal(
+      await page.locator("#leakHeadline").textContent(),
+      "Hung pieces in the middlegame",
+    );
+    assert.deepEqual(await page.locator("#leaks li").allTextContents(), leaks);
+    assert.equal(await page.locator("#leaksTitle").isVisible(), true);
+    await scanA11y("room");
+    // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
+    const ringAfterTab = async (from) => {
+      await page.locator(from).focus();
+      await page.keyboard.press("Tab");
+      return page.evaluate(() => {
+        const e = document.activeElement,
+          s = getComputedStyle(e);
+        return {
+          square: e.classList.contains("square"),
+          visible: e.matches(":focus-visible"),
+          style: s.outlineStyle,
+          width: s.outlineWidth,
+          offset: s.outlineOffset,
+        };
+      });
+    };
+    assert.deepEqual(await ringAfterTab("#move"), {
+      square: false,
+      visible: true,
+      style: "solid",
+      width: "3px",
+      offset: "2px",
+    });
+    assert.deepEqual(await ringAfterTab("#board button >> nth=0"), {
+      square: true,
+      visible: true,
+      style: "solid",
+      width: "3px",
+      offset: "-3px",
+    });
+    await page.locator("#closeCoach").click();
+    assert.equal(
+      await page.locator("#toggleCoach").getAttribute("aria-expanded"),
+      "false",
+    );
+    await page.locator("#toggleCoach").click();
+    assert.equal(
+      await page.locator("#toggleCoach").getAttribute("aria-expanded"),
+      "true",
+    );
+    assert(Number(await page.locator("#puzzleCount").textContent()) > 0);
+    const e4 = await page.locator("[data-square=e4]").elementHandle();
+    await page.locator("[data-square=e2]").click();
+    await page.locator("[data-square=e4]").click();
+    await page.waitForFunction(() =>
+      document.querySelector("#workStatus").textContent.includes("learned"),
+    );
+    // Squares are updated in place, not rebuilt (#251).
+    assert(
+      await e4.evaluate(
+        (b) =>
+          b === document.querySelector("[data-square=e4]") &&
+          b.textContent !== "",
+      ),
+    );
+    // The last move's from and to squares are highlighted; the highlight follows the next move and a new game clears it (#252).
+    const lastSquares = () =>
+      page
+        .locator("#board .square.last")
+        .evaluateAll((bs) => bs.map((b) => b.dataset.square).sort());
+    const lastMove = () => page.evaluate(() => boardData.last_move);
+    const firstLast = await lastMove();
+    assert.deepEqual(
+      await lastSquares(),
+      [firstLast.slice(0, 2), firstLast.slice(2, 4)].sort(),
+    );
+    const next = await page.evaluate(() => boardData.legal[0]);
+    await page.locator(`[data-square=${next.slice(0, 2)}]`).click();
+    await page.locator(`[data-square=${next.slice(2, 4)}]`).click();
+    await page.waitForFunction(
+      (m) =>
+        boardData.last_move !== m && !document.body.hasAttribute("aria-busy"),
+      firstLast,
+    );
+    const secondLast = await lastMove();
+    assert.deepEqual(
+      await lastSquares(),
+      [secondLast.slice(0, 2), secondLast.slice(2, 4)].sort(),
+    );
+    await page.locator("#newGame").click();
+    await page.waitForFunction(
+      () =>
+        boardData.last_move === "" && !document.body.hasAttribute("aria-busy"),
+    );
+    assert.deepEqual(await lastSquares(), []);
+    await page.locator("#drillTab").click();
+    await page.waitForFunction(() =>
+      /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
+        document.querySelector("#drillCount").textContent,
+      ),
+    );
+    await page.locator("#reveal").click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#workStatus")
+        .textContent.startsWith("Engine preferred"),
+    );
+    // The turning point label stays accessible and fits a narrow screen (#332).
+    await scanA11y("drill");
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await page.screenshot({
+      path: "test-results/drill-mobile.png",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.locator("#coachButton").click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#chatLog")
+        .textContent.includes("PracticePartner"),
+    );
+    assert.match(
+      await page.locator("#chatLog").textContent(),
+      /Turning point win chance fell \d+ points/,
+    );
+    assert(
+      (await page.locator("#chatLog").textContent()).split(/\s+/).length <= 40,
+    );
+    // Save/export round-trip and responsive layout.
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator("#export").click(),
+    ]);
+    fs.mkdirSync("test-results", { recursive: true });
+    const exported = path.join("test-results", "export.json");
+    await download.saveAs(exported);
+    const saved = JSON.parse(fs.readFileSync(exported, "utf8"));
+    assert.equal(saved.username, "PracticePartner");
+    // Import three drills with the second already solved, for the Next check below (#322). The third has no win_drop, like an old profile (#332).
+    const drill = saved.puzzles[0];
+    saved.puzzles = [
+      drill,
+      { ...drill, solved: true },
+      { ...drill, win_drop: undefined },
+    ];
+    fs.writeFileSync(exported, JSON.stringify(saved));
+    await page.locator("#back").click();
+    await page.locator("#importFile").setInputFiles(exported);
+    let replaceMessage = "";
+    page.once("dialog", (d) => {
+      replaceMessage = d.message();
+      d.dismiss();
+    });
+    await page.locator("#importButton").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#homeStatus").textContent ===
+        "Import cancelled",
+    );
+    assert(replaceMessage.includes("PracticePartner"));
+    page.once("dialog", (d) => d.accept());
+    await page.locator("#importButton").click();
+    await page.locator("#room").waitFor({ state: "visible", timeout: 10000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await scanA11y("mobile room");
+    await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.screenshot({
+      path: "test-results/workspace.png",
+      fullPage: true,
+    });
+    // Reduced motion: one rule turns off every transition and animation (#247).
+    const transitionOf = (sel) =>
+      page
+        .locator(sel)
+        .first()
+        .evaluate((e) =>
+          [...new Set(getComputedStyle(e).transitionDuration.split(", "))].join(
+            ", ",
+          ),
+        );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    assert.equal(await transitionOf("#back"), "0.15s");
+    assert.equal(await transitionOf("#coachPanel"), "0.15s");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await transitionOf("#back"), "0s");
+    assert.equal(await transitionOf("#coachPanel"), "0s");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    // The two older rules are replaced by that one rule.
+    const css = await page.evaluate(() =>
+      fetch("/app.css").then((r) => r.text()),
+    );
+    assert.equal((css.match(/prefers-reduced-motion/g) || []).length, 1);
+    assert(!css.includes("prefers-reduced-motion:no-preference"));
+    // A correct move raises the solved count, and Next skips solved drills until all are solved (#322).
+    const drillShows = (start) =>
+      page.waitForFunction(
+        (s) =>
+          document.querySelector("#drillCount").textContent.startsWith(s) &&
+          !document.body.hasAttribute("aria-busy"),
+        start,
+      );
+    const solveDrill = async () => {
+      await page.locator("#move").fill(drill.best_move);
+      await page.locator("#moveButton").click();
+    };
+    await page.locator("#drillTab").click();
+    await drillShows("1 / 3 · 1 solved · ");
+    await solveDrill();
+    await drillShows("1 / 3 · 2 solved · ");
+    await page.locator("#nextDrill").click();
+    await drillShows("3 / 3 · 2 solved · ");
+    assert(
+      !(await page.locator("#drillCount").textContent()).includes(
+        "Turning point",
+      ),
+    );
+    await page.locator("#reveal").click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#workStatus")
+          .textContent.startsWith("Engine preferred") &&
+        !document.body.hasAttribute("aria-busy"),
+    );
+    await page.locator("#nextDrill").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#workStatus").textContent ===
+          "Find the strongest reply" &&
+        !document.body.hasAttribute("aria-busy"),
+    );
+    await drillShows("3 / 3 · 2 solved · ");
+    await solveDrill();
+    await drillShows("3 / 3 · 3 solved · ");
+    await page.locator("#nextDrill").click();
+    await drillShows("2 / 3 · 3 solved · ");
+    if (process.env.STOCKLLAMA_LIVE_TEST === "1") {
+      await page.locator("#back").click();
+      await page
+        .locator("#username")
+        .fill(process.env.CHESS_USERNAME || "Hikaru");
+      await page.locator("#learnButton").click();
+      await page
+        .locator("#samplePanel")
+        .waitFor({ state: "visible", timeout: 30000 });
+      const recommended = Number(await page.locator("#limit").inputValue());
+      assert(recommended >= 1 && recommended <= 20);
+      await page.locator("#limit").fill("1");
+      await page.locator("#analyseButton").click();
+      await page
+        .locator("#room")
+        .waitFor({ state: "visible", timeout: 180000 });
+      assert(
+        (await page.locator("#playerTitle").textContent())
+          .toLowerCase()
+          .includes((process.env.CHESS_USERNAME || "Hikaru").toLowerCase()),
+      );
+      await page.screenshot({
+        path: "test-results/live-profile.png",
+        fullPage: true,
+      });
+    }
+    // Remove the saved player from the home list.
+    await page.locator("#back").click();
+    await page.locator("#saved").selectOption("practicepartner");
+    page.once("dialog", (d) => d.accept());
+    await page.locator("#removeButton").click();
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("#saved option")].some(
+          (o) => o.value === "practicepartner",
+        ),
+    );
+    assert(percentages.includes(100));
+    assert(percentages.every((p) => p >= 0 && p <= 100));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(cspViolations, []);
+    console.log(
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+        (process.env.STOCKLLAMA_LIVE_TEST === "1"
+          ? ", live username import"
+          : ""),
+    );
+  } catch (e) {
+    // Leave something to look at when CI fails: a screenshot of where it stopped
+    // and the error next to the page it happened on.
+    if (page) {
+      try {
+        fs.mkdirSync("test-results", { recursive: true });
+        await page.screenshot({
+          path: "test-results/failure.png",
+          fullPage: true,
+        });
+        fs.writeFileSync(
+          "test-results/failure.txt",
+          `${e && e.stack ? e.stack : e}\nURL: ${page.url()}\n`,
+        );
+      } catch {}
+    }
+    throw e;
+  } finally {
+    if (page && originalSettings)
+      await page
+        .evaluate(
+          (s) =>
+            fetch("/api/settings", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-StockLlama":
+                  document.querySelector("meta[name=session]").content,
+              },
+              body: JSON.stringify({ ...s, clear_key: true }),
+            }),
+          originalSettings,
+        )
+        .catch(() => {});
+    await browser.close();
   }
-  await page.reload();
-  await page.waitForFunction(() => document.querySelector('#engineNote').textContent.includes('Stockfish ready'));
-  await page.locator('#openSettings').click();
-  await page.locator('#settingsDialog').waitFor({state:'visible'});
-  await scanA11y('settings dialog');
-  await page.locator('#provider').selectOption('ollama');
-  assert.equal(await page.locator('#useGPU').isEnabled(), true);
-  await page.locator('#useGPU').uncheck();
-  await page.locator('#provider').selectOption('api');
-  await page.locator('#endpoint').fill('https://example.com/v1');
-  await page.locator('#apiKey').fill('gui-test-secret');
-  await page.locator('#settingsForm button[type=submit]').click();
-  await page.waitForFunction(() => document.querySelector('#settingsStatus').textContent.startsWith('Saved'));
-  const publicState = await page.evaluate(() => fetch('/api/state', {headers:{'X-StockLlama':document.querySelector('meta[name=session]').content}}).then(r => r.text()));
-  assert(!publicState.includes('gui-test-secret'));
-  assert(!publicState.includes(process.env.USERPROFILE));
-  assert.equal(await page.evaluate(() => fetch('/api/settings').then(r=>r.status)), 403);
-  await page.locator('#clearKey').check();
-  await page.locator('#provider').selectOption('builtin');
-  await page.locator('#settingsForm button[type=submit]').click();
-  await page.waitForFunction(() => document.querySelector('#apiKey').value === '');
-  await page.locator('#closeSettings').click();
-  // Sync all games sends the selected account, waits for the job and shows its result. Mocked so no site is contacted.
-  let syncBody, releaseSync; const syncHeld = new Promise(r => releaseSync = r);
-  await page.route('**/api/sync', route => { syncBody = route.request().postDataJSON(); return route.fulfill({json:{started:true}}); });
-  await page.route('**/api/progress', async route => { await syncHeld; return route.fulfill({json:{busy:false,percent:100,message:'Added 3 games (5 stored)'}}); });
-  await page.locator('#site').selectOption('lichess');
-  await page.locator('#username').fill('SyncPartner');
-  await page.locator('#syncButton').click();
-  await page.waitForFunction(() => document.querySelector('#syncButton').disabled && document.querySelector('#learnButton').disabled);
-  releaseSync();
-  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent === 'Added 3 games (5 stored)');
-  assert.deepEqual(syncBody, {site:'lichess',username:'SyncPartner'});
-  assert.equal(await page.locator('#syncButton').isEnabled(), true);
-  // Download games saves the stored PGN of the selected account.
-  let pgnRequest;
-  await page.route('**/api/games.pgn?*', route => { pgnRequest = route.request(); return route.fulfill({body:'[Event "Sync"]\n\n1. e4 *\n',contentType:'application/x-chess-pgn'}); });
-  const [pgnDownload] = await Promise.all([page.waitForEvent('download'), page.locator('#downloadGames').click()]);
-  assert.equal(pgnDownload.suggestedFilename(), 'lichess-SyncPartner.pgn');
-  assert.equal(new URL(pgnRequest.url()).search, '?site=lichess&username=SyncPartner');
-  assert.equal(pgnRequest.headers()['x-stockllama'], await page.locator('meta[name=session]').getAttribute('content'));
-  assert(fs.readFileSync(await pgnDownload.path(), 'utf8').startsWith('[Event "Sync"]'));
-  await page.unrouteAll();
-  await page.locator('#site').selectOption('chesscom');
-  // The site picker reaches preview and learn, and changing it needs a new preview. Mocked so no site is contacted.
-  const sent = [];
-  let sample = {available:60,cached:false,recommended:20};
-  await page.route('**/api/preview', route => { sent.push(['preview', route.request().postDataJSON()]); return route.fulfill({json:sample}); });
-  await page.route('**/api/learn', route => { sent.push(['learn', route.request().postDataJSON()]); return route.fulfill({json:{}}); });
-  await page.route('**/api/progress', route => route.fulfill({json:{busy:false,percent:0,message:'Cancelled'}}));
-  assert.equal(await page.locator('#site').inputValue(), 'chesscom');
-  await page.locator('#site').selectOption('lichess');
-  await page.locator('#username').fill('PracticePartner');
-  await page.locator('#learnButton').click();
-  await page.locator('#samplePanel').waitFor({state:'visible'});
-  // The limit defaults to the recommendation and allows every available game, up to 50.
-  assert.equal(await page.locator('#limit').getAttribute('max'), '50');
-  assert.equal(await page.locator('#limit').inputValue(), '20');
-  sample = {available:2,cached:false,recommended:1};
-  await page.locator('#site').selectOption('chesscom');
-  await page.locator('#samplePanel').waitFor({state:'hidden'});
-  await page.locator('#site').selectOption('lichess');
-  await page.locator('#learnButton').click();
-  await page.locator('#samplePanel').waitFor({state:'visible'});
-  assert.equal(await page.locator('#limit').getAttribute('max'), '2');
-  assert.equal(await page.locator('#limit').inputValue(), '1');
-  await page.locator('#analyseButton').click();
-  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
-  // With the "Also include" row empty, the learn request is unchanged.
-  assert.equal(await page.locator('#otherUsername').inputValue(), '');
-  assert.deepEqual(sent, [['preview',{site:'lichess',username:'PracticePartner'}],['preview',{site:'lichess',username:'PracticePartner'}],['learn',{username:'PracticePartner',site:'lichess',limit:1}]]);
-  // With it filled in, learn sends both accounts, the main one first.
-  await page.locator('#otherSite').selectOption('chesscom');
-  await page.locator('#otherUsername').fill('SparringFriend');
-  await Promise.all([page.waitForResponse('**/api/learn'), page.locator('#analyseButton').click()]);
-  await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
-  assert.deepEqual(sent.at(-1), ['learn',{accounts:[{site:'lichess',username:'PracticePartner'},{site:'chesscom',username:'SparringFriend'}],limit:1}]);
-  // Linked accounts learn from stored games; with none stored, the server's error is shown.
-  await page.unroute('**/api/progress');
-  await page.route('**/api/progress', route => route.fulfill({json:{busy:false,percent:0,message:'Failed',error:'no stored games for these accounts; sync them first'}}));
-  await page.locator('#analyseButton').click();
-  await page.waitForFunction(() => document.querySelector('#toast.error')?.textContent.includes('no stored games'));
-  await page.locator('#otherUsername').fill('');
-  await page.locator('#toast').waitFor({state:'hidden'});
-  await page.unrouteAll();
-  await page.locator('#site').selectOption('chesscom');
-  // Real offline PGN import through the file picker.
-  await page.locator('#username').fill('PracticePartner');
-  await page.locator('#importFile').setInputFiles('examples/demo.pgn');
-  await page.locator('#importButton').click();
-  await page.locator('#samplePanel').waitFor({state:'visible'});
-  assert.equal(await page.locator('#limit').inputValue(), '1');
-  // Cancel shows only while a job runs and returns to idle without an error.
-  assert.equal(await page.locator('#cancelButton').isVisible(), false);
-  await page.locator('#analyseButton').click();
-  await page.locator('#cancelButton').click();
-  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent.startsWith('Cancelled'));
-  await page.locator('#cancelButton').waitFor({state:'hidden'});
-  assert.equal(await page.locator('#room').isVisible(), false);
-  assert.equal(await page.locator('#toast.error').isVisible(), false);
-  await page.locator('#analyseButton').click();
-  await page.locator('#room').waitFor({ state: 'visible', timeout: 120000 });
-  assert.equal(await page.locator('#homeStatus').textContent(), 'Ready 100%');
-  assert.equal(await page.locator('#board button').count(), 64);
-  // Biggest leaks: hidden for a profile without tagged mistakes, shown above the facts for one with them (#314).
-  for (const id of ['#leaksTitle', '#leakHeadline', '#leaks']) assert.equal(await page.locator(id).isVisible(), false);
-  const leaks = ['You lose the most points in the middlegame (3/4 mistakes)', '3 mistakes were hung pieces'];
-  await page.evaluate(leaks => { state.profile = {...state.profile, headline:'Hung pieces in the middlegame', leaks}; openRoom(); }, leaks);
-  assert.equal(await page.locator('#leakHeadline').textContent(), 'Hung pieces in the middlegame');
-  assert.deepEqual(await page.locator('#leaks li').allTextContents(), leaks);
-  assert.equal(await page.locator('#leaksTitle').isVisible(), true);
-  await scanA11y('room');
-  // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
-  const ringAfterTab = async from => { await page.locator(from).focus(); await page.keyboard.press('Tab'); return page.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return {square:e.classList.contains('square'), visible:e.matches(':focus-visible'), style:s.outlineStyle, width:s.outlineWidth, offset:s.outlineOffset}; }); };
-  assert.deepEqual(await ringAfterTab('#move'), {square:false, visible:true, style:'solid', width:'3px', offset:'2px'});
-  assert.deepEqual(await ringAfterTab('#board button >> nth=0'), {square:true, visible:true, style:'solid', width:'3px', offset:'-3px'});
-  await page.locator('#closeCoach').click();
-  assert.equal(await page.locator('#toggleCoach').getAttribute('aria-expanded'), 'false');
-  await page.locator('#toggleCoach').click();
-  assert.equal(await page.locator('#toggleCoach').getAttribute('aria-expanded'), 'true');
-  assert(Number(await page.locator('#puzzleCount').textContent()) > 0);
-  const e4 = await page.locator('[data-square=e4]').elementHandle();
-  await page.locator('[data-square=e2]').click();
-  await page.locator('[data-square=e4]').click();
-  await page.waitForFunction(() => document.querySelector('#workStatus').textContent.includes('learned'));
-  // Squares are updated in place, not rebuilt (#251).
-  assert(await e4.evaluate(b => b === document.querySelector('[data-square=e4]') && b.textContent !== ''));
-  // The last move's from and to squares are highlighted; the highlight follows the next move and a new game clears it (#252).
-  const lastSquares = () => page.locator('#board .square.last').evaluateAll(bs => bs.map(b => b.dataset.square).sort());
-  const lastMove = () => page.evaluate(() => boardData.last_move);
-  const firstLast = await lastMove();
-  assert.deepEqual(await lastSquares(), [firstLast.slice(0,2), firstLast.slice(2,4)].sort());
-  const next = await page.evaluate(() => boardData.legal[0]);
-  await page.locator(`[data-square=${next.slice(0,2)}]`).click();
-  await page.locator(`[data-square=${next.slice(2,4)}]`).click();
-  await page.waitForFunction(m => boardData.last_move !== m && !document.body.hasAttribute('aria-busy'), firstLast);
-  const secondLast = await lastMove();
-  assert.deepEqual(await lastSquares(), [secondLast.slice(0,2), secondLast.slice(2,4)].sort());
-  await page.locator('#newGame').click();
-  await page.waitForFunction(() => boardData.last_move === '' && !document.body.hasAttribute('aria-busy'));
-  assert.deepEqual(await lastSquares(), []);
-  await page.locator('#drillTab').click();
-  await page.waitForFunction(() => /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(document.querySelector('#drillCount').textContent));
-  await page.locator('#reveal').click();
-  await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred'));
-  // The turning point label stays accessible and fits a narrow screen (#332).
-  await scanA11y('drill');
-  await page.setViewportSize({ width: 320, height: 844 });
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: 'test-results/drill-mobile.png', fullPage: true });
-  await page.setViewportSize({ width: 1200, height: 900 });
-  await page.locator('#coachButton').click();
-  await page.waitForFunction(() => document.querySelector('#chatLog').textContent.includes('PracticePartner'));
-  assert.match(await page.locator('#chatLog').textContent(), /Turning point win chance fell \d+ points/);
-  assert((await page.locator('#chatLog').textContent()).split(/\s+/).length <= 40);
-  // Save/export round-trip and responsive layout.
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export').click()]);
-  fs.mkdirSync('test-results', { recursive: true });
-  const exported = path.join('test-results', 'export.json'); await download.saveAs(exported);
-  const saved = JSON.parse(fs.readFileSync(exported, 'utf8'));
-  assert.equal(saved.username, 'PracticePartner');
-  // Import three drills with the second already solved, for the Next check below (#322). The third has no win_drop, like an old profile (#332).
-  const drill = saved.puzzles[0];
-  saved.puzzles = [drill, {...drill, solved:true}, {...drill, win_drop:undefined}];
-  fs.writeFileSync(exported, JSON.stringify(saved));
-  await page.locator('#back').click();
-  await page.locator('#importFile').setInputFiles(exported);
-  let replaceMessage = '';
-  page.once('dialog', d => { replaceMessage = d.message(); d.dismiss(); });
-  await page.locator('#importButton').click();
-  await page.waitForFunction(() => document.querySelector('#homeStatus').textContent === 'Import cancelled');
-  assert(replaceMessage.includes('PracticePartner'));
-  page.once('dialog', d => d.accept());
-  await page.locator('#importButton').click();
-  await page.locator('#room').waitFor({ state: 'visible', timeout: 10000 });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await scanA11y('mobile room');
-  await page.screenshot({ path: 'test-results/mobile.png', fullPage: true });
-  await page.setViewportSize({ width: 1200, height: 900 });
-  await page.screenshot({ path: 'test-results/workspace.png', fullPage: true });
-  // Reduced motion: one rule turns off every transition and animation (#247).
-  const transitionOf = sel => page.locator(sel).first().evaluate(e => [...new Set(getComputedStyle(e).transitionDuration.split(', '))].join(', '));
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  assert.equal(await transitionOf('#back'), '0.15s');
-  assert.equal(await transitionOf('#coachPanel'), '0.15s');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await transitionOf('#back'), '0s');
-  assert.equal(await transitionOf('#coachPanel'), '0s');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  // The two older rules are replaced by that one rule.
-  const css = await page.evaluate(() => fetch('/app.css').then(r => r.text()));
-  assert.equal((css.match(/prefers-reduced-motion/g) || []).length, 1);
-  assert(!css.includes('prefers-reduced-motion:no-preference'));
-  // A correct move raises the solved count, and Next skips solved drills until all are solved (#322).
-  const drillShows = start => page.waitForFunction(s => document.querySelector('#drillCount').textContent.startsWith(s) && !document.body.hasAttribute('aria-busy'), start);
-  const solveDrill = async () => { await page.locator('#move').fill(drill.best_move); await page.locator('#moveButton').click(); };
-  await page.locator('#drillTab').click();
-  await drillShows('1 / 3 · 1 solved · ');
-  await solveDrill();
-  await drillShows('1 / 3 · 2 solved · ');
-  await page.locator('#nextDrill').click();
-  await drillShows('3 / 3 · 2 solved · ');
-  assert(!(await page.locator('#drillCount').textContent()).includes('Turning point'));
-  await page.locator('#reveal').click();
-  await page.waitForFunction(() => document.querySelector('#workStatus').textContent.startsWith('Engine preferred') && !document.body.hasAttribute('aria-busy'));
-  await page.locator('#nextDrill').click();
-  await page.waitForFunction(() => document.querySelector('#workStatus').textContent === 'Find the strongest reply' && !document.body.hasAttribute('aria-busy'));
-  await drillShows('3 / 3 · 2 solved · ');
-  await solveDrill();
-  await drillShows('3 / 3 · 3 solved · ');
-  await page.locator('#nextDrill').click();
-  await drillShows('2 / 3 · 3 solved · ');
-  if (process.env.STOCKLLAMA_LIVE_TEST === '1') {
-   await page.locator('#back').click();
-   await page.locator('#username').fill(process.env.CHESS_USERNAME || 'Hikaru');
-   await page.locator('#learnButton').click();
-   await page.locator('#samplePanel').waitFor({state:'visible',timeout:30000});
-   const recommended = Number(await page.locator('#limit').inputValue());
-   assert(recommended >= 1 && recommended <= 20);
-   await page.locator('#limit').fill('1');
-   await page.locator('#analyseButton').click();
-   await page.locator('#room').waitFor({ state: 'visible', timeout: 180000 });
-   assert((await page.locator('#playerTitle').textContent()).toLowerCase().includes((process.env.CHESS_USERNAME || 'Hikaru').toLowerCase()));
-   await page.screenshot({ path: 'test-results/live-profile.png', fullPage: true });
-  }
-  // Remove the saved player from the home list.
-  await page.locator('#back').click();
-  await page.locator('#saved').selectOption('practicepartner');
-  page.once('dialog', d => d.accept());
-  await page.locator('#removeButton').click();
-  await page.waitForFunction(() => ![...document.querySelectorAll('#saved option')].some(o => o.value === 'practicepartner'));
-  assert(percentages.includes(100));
-  assert(percentages.every(p=>p>=0&&p<=100));
-  assert.deepEqual(errors, []);
-  assert.deepEqual(cspViolations, []);
-  console.log('GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility' + (process.env.STOCKLLAMA_LIVE_TEST === '1' ? ', live username import' : ''));
- } catch (e) {
-  // Leave something to look at when CI fails: a screenshot of where it stopped
-  // and the error next to the page it happened on.
-  if (page) {
-   try {
-    fs.mkdirSync('test-results', { recursive: true });
-    await page.screenshot({ path: 'test-results/failure.png', fullPage: true });
-    fs.writeFileSync('test-results/failure.txt', `${e && e.stack ? e.stack : e}\nURL: ${page.url()}\n`);
-   } catch {}
-  }
-  throw e;
- } finally {
-  if(page&&originalSettings)await page.evaluate(s=>fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json','X-StockLlama':document.querySelector('meta[name=session]').content},body:JSON.stringify({...s,clear_key:true})}),originalSettings).catch(()=>{});
-  await browser.close();
- }
-})().catch(e => { console.error(e); process.exitCode = 1; });
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
