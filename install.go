@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,7 +74,13 @@ func stockfishAsset(names []string, goos, goarch string) int {
 	return -1
 }
 
-func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
+func installEngine(ctx context.Context, notify ...func(int)) (_ string, err error) {
+	step := "fetch release"
+	defer func() {
+		if err != nil && !errors.Is(err, context.Canceled) {
+			slog.Error("engine install failed", "step", step, "cause", errorCause(err))
+		}
+	}()
 	var release struct {
 		Assets []struct {
 			Name   string `json:"name"`
@@ -83,6 +91,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if err := getJSON(ctx, apiClient, "https://api.github.com/repos/official-stockfish/Stockfish/releases/tags/"+stockfishTag, &release); err != nil {
 		return "", fmt.Errorf("cannot fetch official Stockfish release from GitHub: %w", err)
 	}
+	step = "choose build"
 	names := make([]string, len(release.Assets))
 	for i, a := range release.Assets {
 		names[i] = a.Name
@@ -98,6 +107,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if !strings.HasPrefix(url, "https://github.com/official-stockfish/Stockfish/releases/download/") {
 		return "", fmt.Errorf("unexpected Stockfish download URL")
 	}
+	step = "download"
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("User-Agent", userAgent)
 	// The archive is large, so the download has no overall client timeout;
@@ -133,9 +143,11 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if err != nil || n >= 200<<20 {
 		return "", fmt.Errorf("engine download incomplete or too large")
 	}
+	step = "verify checksum"
 	if digest == "" || digest != "sha256:"+hex.EncodeToString(hash.Sum(nil)) {
 		return "", fmt.Errorf("engine download failed checksum verification")
 	}
+	step = "extract"
 	destination := localEngine()
 	isEngine := func(name string) bool {
 		base := filepath.Base(name)
@@ -247,6 +259,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (string, error) {
 	if _, err = os.Stat(destination); err != nil {
 		return "", fmt.Errorf("engine executable not found in download")
 	}
+	step = "record release"
 	// Record the release through a temp file renamed into place, like write.
 	// The .txt extension keeps enginePath from treating it as an engine.
 	f, err := os.CreateTemp("engines", "release-*")

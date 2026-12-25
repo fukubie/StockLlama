@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -168,6 +170,9 @@ func fail(w http.ResponseWriter, err error) {
 
 // failStatus writes err as a JSON error response with the given status code.
 func failStatus(w http.ResponseWriter, code int, err error) {
+	if code >= 500 {
+		slog.Error("request failed", "status", code, "cause", errorCause(err))
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	if err := json.NewEncoder(w).Encode(map[string]string{"error": err.Error()}); err != nil {
@@ -176,7 +181,31 @@ func failStatus(w http.ResponseWriter, code int, err error) {
 }
 
 // unreachableError marks a failure to reach Chess.com, Lichess, or the model service.
+// Its text is logged, so it must be fixed and never hold a URL, name, or key.
 type unreachableError struct{ error }
+
+// errorCause describes err for the log. The full text of an error can hold
+// paths, player names, PGN, or keys, so only known safe text is returned.
+func errorCause(err error) string {
+	var unreachable unreachableError
+	var status statusError
+	var errno syscall.Errno
+	switch {
+	case errors.As(err, &unreachable):
+		return unreachable.Error()
+	case errors.As(err, &status):
+		return status.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, exec.ErrNotFound):
+		return "file not found"
+	case errors.As(err, &errno):
+		return errno.Error()
+	case errors.Is(err, errRequest):
+		return errRequest.Error()
+	}
+	return "other"
+}
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
@@ -357,6 +386,7 @@ func (a *app) board(message string) boardResponse {
 // begin runs fn in the background as the only job. Callers must hold a.mu.
 // It fails only when another job is running.
 // When fn stops because ctx was cancelled, its error must wrap ctx.Err().
+// message is logged, so it must be fixed text.
 func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 	if a.job.Busy {
 		return fmt.Errorf("another task is running")
@@ -365,6 +395,7 @@ func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.cancelJob = cancel
 	a.jobs.Add(1)
+	slog.Info("job started", "job", message)
 	go func() {
 		defer a.jobs.Done()
 		defer cancel()
@@ -375,12 +406,15 @@ func (a *app) begin(message string, fn func(ctx context.Context) error) error {
 		a.job.Busy = false
 		if errors.Is(err, context.Canceled) {
 			a.job.Message = "Cancelled"
+			slog.Info("job ended", "job", message, "outcome", "cancelled")
 		} else if err != nil {
 			a.job.Error = err.Error()
 			a.job.Message = "Task failed"
+			slog.Error("job ended", "job", message, "outcome", "failed", "cause", errorCause(err))
 		} else {
 			a.job.Message = cmp.Or(a.job.result, "Ready")
 			a.job.Percent = 100
+			slog.Info("job ended", "job", message, "outcome", "done")
 		}
 	}()
 	return nil
@@ -567,6 +601,7 @@ func serveUntilDone(ctx context.Context, server *http.Server, listener net.Liste
 	return nil
 }
 func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	a := newApp("data")
 	address := os.Getenv("STOCKLLAMA_ADDR")
 	if address == "" {
