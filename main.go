@@ -457,6 +457,11 @@ func (a *app) learn(ctx context.Context, site, username string, accounts []accou
 		}
 		e, err := startEngine(s.Engine, s.engineOptions())
 		if err != nil {
+			// A cancel can arrive while the engine starts; then the start's
+			// failure is not why the job stopped.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return err
 		}
 		defer e.Close()
