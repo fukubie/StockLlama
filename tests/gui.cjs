@@ -410,11 +410,29 @@ const path = require("node:path");
     );
     assert(Number(await page.locator("#puzzleCount").textContent()) > 0);
     const e4 = await page.locator("[data-square=e4]").elementHandle();
+    // Each square's accessible name gives its piece and state, without the glyph or coordinate (#258).
+    const named = async (...names) => {
+      for (const name of names)
+        assert.equal(
+          await page
+            .locator("#board")
+            .getByRole("button", { name, exact: true })
+            .count(),
+          1,
+          name,
+        );
+    };
+    await named("e2, white pawn", "e4, empty");
+    await page.locator("[data-square=e2]").click();
+    await named("e2, white pawn, selected", "e4, empty, legal move");
+    await page.locator("[data-square=e5]").click();
+    await named("e2, white pawn", "e4, empty");
     await page.locator("[data-square=e2]").click();
     await page.locator("[data-square=e4]").click();
     await page.waitForFunction(() =>
       document.querySelector("#workStatus").textContent.includes("learned"),
     );
+    await named("e2, empty", "e4, white pawn");
     // Squares are updated in place, not rebuilt (#251).
     assert(
       await e4.evaluate(
