@@ -713,7 +713,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		}
 		option, err := chess.PGN(strings.NewReader(raw.PGN))
 		if err != nil {
-			return nil, fmt.Errorf("game %d has invalid PGN", i+1)
+			continue
 		}
 		g := chess.NewGame(option)
 		parsed[i] = g
@@ -761,11 +761,11 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		return value, err
 	}
 	for i, raw := range games {
-		if raw.Rules != "" && raw.Rules != "chess" {
+		game := parsed[i]
+		if game == nil { // not standard chess or unreadable
 			p.Skipped++
 			continue
 		}
-		game := parsed[i]
 		tags := map[string]string{}
 		for _, t := range game.TagPairs() {
 			tags[t.Key] = t.Value
@@ -859,7 +859,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 	slices.SortStableFunc(p.Puzzles, func(x, y puzzle) int { return cmp.Compare(y.WinDrop, x.WinDrop) })
 	p.Puzzles = p.Puzzles[:min(len(p.Puzzles), keepPuzzles)]
 	if p.Games == 0 {
-		return nil, fmt.Errorf("no standard games found for %s; match the PGN White or Black name", username)
+		return nil, fmt.Errorf("no readable standard games found for %s; match the PGN White or Black name", username)
 	}
 	if progress != nil {
 		progress(total, total, message(len(games)))
