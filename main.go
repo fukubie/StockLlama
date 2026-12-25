@@ -336,43 +336,22 @@ func (a *app) board(message string) boardResponse {
 	}
 	history := []historyMove{}
 	positions := a.game.Positions()
-	for i, m := range a.game.Moves() {
+	played := a.game.Moves()
+	for i, m := range played {
 		history = append(history, historyMove{SAN: (chess.AlgebraicNotation{}).Encode(positions[i], m), UCI: m.String(), FEN: positions[i+1].String()})
 	}
-	last := ""
+	last, check := "", ""
 	if len(history) > 0 {
 		last = history[len(history)-1].UCI
-	}
-	return boardResponse{Check: checkedKing(pos), Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
-}
-
-// checkedKing returns the square of the side to move's king if it is in check.
-// The chess library keeps this private, so look for an enemy move that takes the
-// king. The enemy king is removed first because a pinned piece still gives check.
-func checkedKing(pos *chess.Position) string {
-	king := chess.NoSquare
-	pieces := pos.Board().SquareMap()
-	for sq, p := range pieces {
-		if p.Type() != chess.King {
-			continue
-		}
-		if p.Color() == pos.Turn() {
-			king = sq
-		} else {
-			delete(pieces, sq)
+		if played[len(played)-1].HasTag(chess.Check) {
+			for sq, p := range pos.Board().SquareMap() {
+				if p.Type() == chess.King && p.Color() == pos.Turn() {
+					check = sq.String()
+				}
+			}
 		}
 	}
-	var enemy chess.Position
-	fen := fmt.Sprintf("%s %s - - 0 1", chess.NewBoard(pieces), pos.Turn().Other())
-	if err := enemy.UnmarshalText([]byte(fen)); err != nil {
-		return ""
-	}
-	for _, m := range enemy.ValidMoves() {
-		if m.S2() == king {
-			return king.String()
-		}
-	}
-	return ""
+	return boardResponse{Check: check, Fen: pos.String(), History: history, LastMove: last, Legal: moves, Turn: strings.ToLower(pos.Turn().Name()), Human: strings.ToLower(a.human.Name()), Outcome: a.game.Outcome(), Message: message}
 }
 
 // begin runs fn in the background as the only job. Callers must hold a.mu.
