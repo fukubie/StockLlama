@@ -1,4 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
+// Defined by ui/app.js and used inside page.evaluate:
+/* global boardData, openRoom, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -57,7 +59,9 @@ const path = require("node:path");
       if (r.url().endsWith("/api/progress")) {
         try {
           percentages.push((await r.json()).percent);
-        } catch {}
+        } catch {
+          // The page can navigate away before the body is read.
+        }
       }
     });
     await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
@@ -684,7 +688,9 @@ const path = require("node:path");
           "test-results/failure.txt",
           `${e && e.stack ? e.stack : e}\nURL: ${page.url()}\n`,
         );
-      } catch {}
+      } catch {
+        // Saving the artifacts must not hide the original error.
+      }
     }
     throw e;
   } finally {
