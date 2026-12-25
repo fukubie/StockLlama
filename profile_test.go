@@ -388,6 +388,32 @@ func TestBadTrainingInput(t *testing.T) {
 		})
 	}
 }
+func TestBuildProfileSkipsUnreadableGames(t *testing.T) {
+	bad := rawGame{PGN: strings.Replace(demo, "e4", "e9", 1)}
+	var first, last string
+	p, err := buildProfile(context.Background(), []rawGame{bad, {PGN: demo}, bad, {PGN: demo}}, "Target", &fakeEngine{}, func(done, total int, message string) {
+		if done == 1 {
+			first = message
+		}
+		last = fmt.Sprintf("%d/%d %s", done, total, message)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Games != 2 || p.Skipped != 2 || p.Analysed != 8 {
+		t.Fatalf("got %d games, %d skipped, %d analysed; want 2, 2, 8", p.Games, p.Skipped, p.Analysed)
+	}
+	// A skipped game keeps its number but adds no positions.
+	if want := "Analysing game 2 of 4, 1 positions"; first != want {
+		t.Fatalf("first position reported %q, want %q", first, want)
+	}
+	if want := "8/8 Analysing game 4 of 4, 8 positions"; last != want {
+		t.Fatalf("finished with %q, want %q", last, want)
+	}
+	if _, err := buildProfile(context.Background(), []rawGame{bad, bad}, "Target", &fakeEngine{}, nil); err == nil {
+		t.Fatal("expected an error when no game is readable")
+	}
+}
 func TestPGNMultiple(t *testing.T) {
 	g, err := parsePGN(demo + "\n\n" + demo)
 	if err != nil || len(g) != 2 {
