@@ -441,6 +441,20 @@ func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout
 	return parsePGN(string(text))
 }
 
+// readPGN parses a single PGN game. It drops comments before the first move,
+// which make the chess library panic, and returns any other panic as an error.
+func readPGN(text string) (opt func(*chess.Game), err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("pgn parser panic: %v", r)
+		}
+	}()
+	for leadingComment.MatchString(text) {
+		text = leadingComment.ReplaceAllString(text, "$1")
+	}
+	return chess.PGN(strings.NewReader(text))
+}
+
 // parsePGN splits text into games and leaves out those with no moves, such as
 // abandoned games, so the result can be empty.
 func parsePGN(text string) ([]rawGame, error) {
@@ -488,7 +502,7 @@ func parsePGN(text string) ([]rawGame, error) {
 			position++
 		}
 		if !noMoves.MatchString(part) {
-			option, e := chess.PGN(strings.NewReader(part))
+			option, e := readPGN(part)
 			if e != nil {
 				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(position, part), e)
 			}
@@ -561,6 +575,11 @@ var eventTag = regexp.MustCompile(`\[Event\s*"`)
 // noMoves matches a game made only of tag pairs, comments, % lines, move numbers
 // and a result. Anything else is left to the PGN parser, which reports bad text.
 var noMoves = regexp.MustCompile(`^(?:\s|\[[A-Za-z0-9_]+\s*"[^\n]*"\s*\]|\{[^}]*\}|%[^\n]*|\d+\.+|1-0|0-1|1/2-1/2|\*)*$`)
+
+// leadingComment matches a { } or ; comment with only header lines, % lines and
+// move numbers before it, which it captures. Header and % lines are matched
+// whole, so a brace or semicolon inside a tag value is not a comment.
+var leadingComment = regexp.MustCompile(`^((?:\s|[\[%][^\n]*\n|\d+\.+)*)(?:\{[^}]*\}|;[^\n]*)`)
 
 // hasMovetext reports whether s contains a non-blank line that is not a header.
 func hasMovetext(s string) bool {
@@ -752,7 +771,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		if raw.Rules != "" && raw.Rules != "chess" {
 			continue
 		}
-		option, err := chess.PGN(strings.NewReader(raw.PGN))
+		option, err := readPGN(raw.PGN)
 		if err != nil {
 			continue
 		}
