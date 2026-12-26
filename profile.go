@@ -485,15 +485,35 @@ func parsePGN(text string) ([]rawGame, error) {
 		if !noMoves.MatchString(part) {
 			option, e := chess.PGN(strings.NewReader(part))
 			if e != nil {
-				return nil, fmt.Errorf("invalid PGN: %w", e)
+				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(i+1, part), e)
 			}
 			if len(chess.NewGame(option).Moves()) == 0 {
-				return nil, fmt.Errorf("PGN game contains no valid moves")
+				return nil, fmt.Errorf("%s contains no valid moves", gameLabel(i+1, part))
 			}
 			games = append(games, rawGame{PGN: part})
 		}
 	}
 	return games, nil
+}
+
+// gameLabel names a game in an error by its position in the file and its first
+// useful Link, Site or Event tag, such as "game 12 (https://lichess.org/abcd1234)".
+func gameLabel(position int, pgn string) string {
+	tags := pgnTag.FindAllStringSubmatch(pgn, -1)
+	for _, name := range []string{"Link", "Site", "Event"} {
+		for _, m := range tags {
+			// PGN writes ? for an unknown value and - for one that does not apply.
+			if m[1] != name || strings.Trim(m[2], " ?-") == "" {
+				continue
+			}
+			value := []rune(strings.TrimSpace(m[2]))
+			if len(value) > 80 {
+				value = append(value[:80], '…')
+			}
+			return fmt.Sprintf("game %d (%s)", position, string(value))
+		}
+	}
+	return fmt.Sprintf("game %d", position)
 }
 
 // gameID names a game the same way whichever source its PGN came from: the
