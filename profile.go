@@ -441,6 +441,87 @@ func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout
 	return parsePGN(string(text))
 }
 
+// stripLeadingPGNComments removes PGN comments that appear before the first
+// move (including immediately after the first move number, e.g. "1. { c } e4")
+// to avoid a panic in github.com/notnil/chess's moveListWithComments.
+func stripLeadingPGNComments(text string) string {
+	// Skip past any leading tag-pair header lines.
+	pos := 0
+	for pos < len(text) {
+		i := pos
+		for i < len(text) && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n') {
+			i++
+		}
+		if i < len(text) && text[i] == '[' {
+			nl := strings.IndexByte(text[i:], '\n')
+			if nl < 0 {
+				return text
+			}
+			pos = i + nl + 1
+			continue
+		}
+		break
+	}
+
+	var b strings.Builder
+	b.Grow(len(text))
+	b.WriteString(text[:pos])
+	i := pos
+	for i < len(text) {
+		switch text[i] {
+		case ' ', '\t', '\r', '\n':
+			b.WriteByte(text[i])
+			i++
+		case '{':
+			end := strings.IndexByte(text[i+1:], '}')
+			if end < 0 {
+				b.WriteString(text[i:])
+				return b.String()
+			}
+			i = i + 1 + end + 1
+		case ';':
+			nl := strings.IndexByte(text[i+1:], '\n')
+			if nl < 0 {
+				return b.String()
+			}
+			i = i + 1 + nl
+		default:
+			if text[i] >= '0' && text[i] <= '9' {
+				j := i
+				for j < len(text) && text[j] >= '0' && text[j] <= '9' {
+					j++
+				}
+				if j < len(text) && text[j] == '.' {
+					for j < len(text) && text[j] == '.' {
+						j++
+					}
+					b.WriteString(text[i:j])
+					i = j
+					continue
+				}
+			}
+			b.WriteString(text[i:])
+			return b.String()
+		}
+	}
+	return b.String()
+}
+
+// readPGN parses a single PGN game, stripping comments before the first move
+// and turning any panic from the underlying chess library into an error.
+func readPGN(text string) (opt func(*chess.Game), err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("pgn parser panic: %v", r)
+		}
+	}()
+	return parsePGNWithChess(stripLeadingPGNComments(text))
+}
+
+var parsePGNWithChess = func(text string) (func(*chess.Game), error) {
+	return chess.PGN(strings.NewReader(text))
+}
+
 // parsePGN splits text into games and leaves out those with no moves, such as
 // abandoned games, so the result can be empty.
 func parsePGN(text string) ([]rawGame, error) {
@@ -488,7 +569,7 @@ func parsePGN(text string) ([]rawGame, error) {
 			position++
 		}
 		if !noMoves.MatchString(part) {
-			option, e := chess.PGN(strings.NewReader(part))
+			option, e := readPGN(part)
 			if e != nil {
 				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(position, part), e)
 			}
@@ -752,7 +833,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		if raw.Rules != "" && raw.Rules != "chess" {
 			continue
 		}
-		option, err := chess.PGN(strings.NewReader(raw.PGN))
+		option, err := readPGN(raw.PGN)
 		if err != nil {
 			continue
 		}

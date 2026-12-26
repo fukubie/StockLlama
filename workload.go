@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/notnil/chess"
 )
 
 type sample struct {
@@ -85,7 +84,7 @@ const maxAnalyseGames = 50
 func recommendedGames(games []rawGame) int {
 	count := 0
 	for _, raw := range games {
-		if _, err := chess.PGN(strings.NewReader(raw.PGN)); err != nil {
+		if _, err := readPGN(raw.PGN); err != nil {
 			continue
 		}
 		count++
