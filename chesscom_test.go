@@ -129,7 +129,7 @@ func TestSyncChessComGamesWithNoMoves(t *testing.T) {
 					t.Fatalf("syncChessCom = %d, %v; want %d", added, err, want)
 				}
 			}
-			games, err := storedGames(dir, []account{{"chesscom", "target"}})
+			games, _, err := storedGames(dir, []account{{"chesscom", "target"}})
 			if err != nil || len(games) != 1 {
 				t.Fatalf("storedGames = %d games, %v; want 1", len(games), err)
 			}

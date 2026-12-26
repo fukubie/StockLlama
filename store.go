@@ -75,7 +75,8 @@ func addToStore(dir, site, username string, games []rawGame) (added int, err err
 // storedGames merges the stored games of accounts, newest first, keeping one
 // copy of a game stored under more than one account. Each game remembers the
 // account it came from so the player's side is found by that account's name.
-func storedGames(dir string, accounts []account) ([]rawGame, error) {
+// The warning names an account left out because it has no stored games.
+func storedGames(dir string, accounts []account) (games []rawGame, warning string, err error) {
 	type dated struct {
 		game rawGame
 		when string
@@ -85,7 +86,14 @@ func storedGames(dir string, accounts []account) ([]rawGame, error) {
 	for _, ac := range accounts {
 		stored, err := loadStore(dir, ac.Site, ac.Username)
 		if err != nil {
-			return nil, err
+			return nil, "", err
+		}
+		if len(stored) == 0 {
+			site := "Chess.com"
+			if ac.Site == "lichess" {
+				site = "Lichess"
+			}
+			warning = fmt.Sprintf("No stored games for %s on %s, so sync that account and build again to include them", ac.Username, site)
 		}
 		for _, g := range stored {
 			if id := gameID(g.PGN); !seen[id] {
@@ -101,12 +109,12 @@ func storedGames(dir string, accounts []account) ([]rawGame, error) {
 		}
 	}
 	if len(all) == 0 {
-		return nil, fmt.Errorf("no stored games for these accounts; sync them first")
+		return nil, "", fmt.Errorf("no stored games for these accounts; sync them first")
 	}
 	slices.SortStableFunc(all, func(x, y dated) int { return strings.Compare(y.when, x.when) })
-	games := make([]rawGame, len(all))
+	games = make([]rawGame, len(all))
 	for i, d := range all {
 		games[i] = d.game
 	}
-	return games, nil
+	return games, warning, nil
 }

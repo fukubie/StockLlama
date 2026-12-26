@@ -426,7 +426,10 @@ func syncLichess(ctx context.Context, client *http.Client, base, dir, username s
 func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout time.Duration) ([]rawGame, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	body, err := getBody(ctx, client, url, "application/x-chess-pgn", false)
+	// A long export outlasts client.Timeout, which also covers reading the body;
+	// ctx bounds the request instead.
+	export := &http.Client{Transport: client.Transport, CheckRedirect: client.CheckRedirect}
+	body, err := getBody(ctx, export, url, "application/x-chess-pgn", false)
 	if err != nil {
 		return nil, lichessError(err)
 	}

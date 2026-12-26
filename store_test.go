@@ -101,14 +101,14 @@ func TestStoredGamesMergesNewestFirst(t *testing.T) {
 	if _, err := addToStore(dir, "lichess", "Beta", []rawGame{older, newer}); err != nil {
 		t.Fatal(err)
 	}
-	games, err := storedGames(dir, []account{{"lichess", "Alpha"}, {"lichess", "Beta"}})
-	if err != nil || len(games) != 2 {
-		t.Fatalf("storedGames = %d games, %v; want 2", len(games), err)
+	games, warning, err := storedGames(dir, []account{{"lichess", "Alpha"}, {"lichess", "Beta"}})
+	if err != nil || len(games) != 2 || warning != "" {
+		t.Fatalf("storedGames = %d games, %q, %v; want 2 and no warning", len(games), warning, err)
 	}
 	if gameID(games[0].PGN) != gameID(newer.PGN) || games[0].Player != "Beta" || games[1].Player != "Alpha" {
 		t.Fatalf("storedGames order = %q from %s, %q from %s; want the newer game first and the shared game from Alpha", gameID(games[0].PGN), games[0].Player, gameID(games[1].PGN), games[1].Player)
 	}
-	if _, err := storedGames(t.TempDir(), []account{{"lichess", "Alpha"}}); err == nil {
+	if _, _, err := storedGames(t.TempDir(), []account{{"lichess", "Alpha"}, {"chesscom", "Beta"}}); err == nil {
 		t.Fatal("storedGames with no stored games returned nil error")
 	}
 }
