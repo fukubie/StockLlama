@@ -538,6 +538,21 @@ func TestPGNErrorNamesGame(t *testing.T) {
 			}
 		})
 	}
+	// A comment before the first header is not a game, but a game with no moves is.
+	const unplayed = "[Event \"Unplayed\"]\n\n*\n\n"
+	for _, tc := range []struct{ name, text, want string }{
+		{"leading comment", "{ My games }\n" + demo + "\n\n" + site + "\n1. Ke5 *", "game 2 ("},
+		{"leading comment and unplayed game", "{ My games }\n" + unplayed + demo + "\n\n" + site + "\n1. Ke5 *", "game 3 ("},
+		{"unplayed game first", unplayed + site + "\n1. Ke5 *", "game 2 ("},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, text := range []string{tc.text, "\ufeff" + strings.ReplaceAll(tc.text, "\n", "\r\n")} {
+				if _, err := parsePGN(text); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want prefix %q", err, tc.want)
+				}
+			}
+		})
+	}
 }
 func TestImports(t *testing.T) {
 	games, _ := json.Marshal([]rawGame{{PGN: demo}})

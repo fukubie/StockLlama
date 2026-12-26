@@ -480,15 +480,20 @@ func parsePGN(text string) ([]rawGame, error) {
 	}
 	offsets = append(offsets, len(text))
 	games := []rawGame{}
+	position := 0
 	for i := 0; i+1 < len(offsets); i++ {
 		part := strings.TrimSpace(text[offsets[i]:offsets[i+1]])
+		// A comment before the first header is a part of its own but not a game.
+		if !noMoves.MatchString(part) || pgnTagPair.MatchString(part) {
+			position++
+		}
 		if !noMoves.MatchString(part) {
 			option, e := chess.PGN(strings.NewReader(part))
 			if e != nil {
-				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(i+1, part), e)
+				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(position, part), e)
 			}
 			if len(chess.NewGame(option).Moves()) == 0 {
-				return nil, fmt.Errorf("%s contains no valid moves", gameLabel(i+1, part))
+				return nil, fmt.Errorf("%s contains no valid moves", gameLabel(position, part))
 			}
 			games = append(games, rawGame{PGN: part})
 		}
