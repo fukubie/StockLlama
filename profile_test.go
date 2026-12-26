@@ -514,6 +514,46 @@ func TestPGNSkipsGamesWithNoMoves(t *testing.T) {
 		t.Fatal("unreadable moves were skipped, want an error")
 	}
 }
+
+func TestPGNErrorNamesGame(t *testing.T) {
+	const link, site, event = "[Link \"https://www.chess.com/game/live/1\"]\n", "[Site \"https://lichess.org/abcd1234\"]\n", "[Event \"Club Night\"]\n"
+	const player = "[White \"Target\"]\n"
+	for _, tc := range []struct{ name, headers, moves, want string }{
+		{"link first", event + site + link, "1. Ke5 *", "game 3 (https://www.chess.com/game/live/1) has invalid PGN: "},
+		{"site", event + site, "1. Ke5 *", "game 3 (https://lichess.org/abcd1234) has invalid PGN: "},
+		{"unknown site", "[Site \"?\"]\n" + event, "1. Ke5 *", "game 3 (Club Night) has invalid PGN: "},
+		{"useless tags", "[Event \"\"]\n[Site \"-\"]\n[Link \" \"]\n", "1. Ke5 *", "game 3 has invalid PGN: "},
+		{"no tags", player, "1. Ke5 *", "game 3 has invalid PGN: "},
+		{"long value", "[Event \"" + strings.Repeat("é", 81) + "\"]\n", "1. Ke5 *", "game 3 (" + strings.Repeat("é", 80) + "…) has invalid PGN: "},
+		{"no valid moves", site, "1. z9 *", "game 3 (https://lichess.org/abcd1234) contains no valid moves"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The second game has no moves: it is skipped but keeps its place in the file.
+			_, err := parsePGN(demo + "\n\n[Event \"Unplayed\"]\n\n*\n\n" + tc.headers + "\n" + tc.moves)
+			if err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want prefix %q", err, tc.want)
+			}
+			if strings.HasSuffix(tc.want, ": ") && errors.Unwrap(err) == nil {
+				t.Fatalf("err = %v does not wrap the parser error", err)
+			}
+		})
+	}
+	// A comment before the first header is not a game, but a game with no moves is.
+	const unplayed = "[Event \"Unplayed\"]\n\n*\n\n"
+	for _, tc := range []struct{ name, text, want string }{
+		{"leading comment", "{ My games }\n" + demo + "\n\n" + site + "\n1. Ke5 *", "game 2 ("},
+		{"leading comment and unplayed game", "{ My games }\n" + unplayed + demo + "\n\n" + site + "\n1. Ke5 *", "game 3 ("},
+		{"unplayed game first", unplayed + site + "\n1. Ke5 *", "game 2 ("},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, text := range []string{tc.text, "\ufeff" + strings.ReplaceAll(tc.text, "\n", "\r\n")} {
+				if _, err := parsePGN(text); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want prefix %q", err, tc.want)
+				}
+			}
+		})
+	}
+}
 func TestImports(t *testing.T) {
 	games, _ := json.Marshal([]rawGame{{PGN: demo}})
 	wrapped, _ := json.Marshal(map[string]any{"games": []rawGame{{PGN: demo}}})
