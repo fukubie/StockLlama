@@ -414,6 +414,25 @@ func TestBuildProfileSkipsUnreadableGames(t *testing.T) {
 		t.Fatal("expected an error when no game is readable")
 	}
 }
+func TestPGNLeadingComment(t *testing.T) {
+	for _, text := range []string{
+		"{ intro } 1. e4 e5 1-0",
+		"1. { intro } e4 e5 1-0",
+		"[Event \"x\"]\n\n{ intro } 1. e4 { after } e5 1-0",
+	} {
+		g, err := parsePGN(text)
+		if err != nil || len(g) != 1 {
+			t.Fatalf("parsePGN(%q) = %d games, %v; want 1 game", text, len(g), err)
+		}
+		game, err := readGame(g[0].PGN)
+		if err != nil || len(game.Moves()) != 2 {
+			t.Fatalf("readGame(%q) moves = %v, %v; want 2 moves", text, game, err)
+		}
+	}
+	if got := stripLeadingComments("1. e4 { keep } e5"); got != "1. e4 { keep } e5" {
+		t.Fatalf("stripLeadingComments dropped a later comment: %q", got)
+	}
+}
 func TestPGNMultiple(t *testing.T) {
 	g, err := parsePGN(demo + "\n\n" + demo)
 	if err != nil || len(g) != 2 {
