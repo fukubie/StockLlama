@@ -38,22 +38,34 @@ const path = require("node:path");
     );
     const scanA11y = async (where) => {
       await page.evaluate(axeSource);
-      const bad = await page.evaluate(async () => {
-        const r = await window.axe.run(document, {
-          resultTypes: ["violations"],
-        });
-        return r.violations
-          .filter((v) => v.impact === "serious" || v.impact === "critical")
-          .map(
-            (v) =>
-              `${v.id} (${v.impact}): ${v.nodes.length} node(s), first ${v.nodes[0].target.join(" ")}`,
+      // Every scanned page is checked in the dark theme and again in the light one (#389).
+      for (const theme of ["dark", "light"]) {
+        const bad = await page.evaluate(async (theme) => {
+          const root = document.documentElement;
+          if (theme === "light") root.dataset.theme = theme;
+          const scheme = getComputedStyle(root).colorScheme;
+          // Buttons fade between colours, so let that finish before measuring contrast.
+          await Promise.allSettled(
+            document.getAnimations().map((a) => a.finished),
           );
-      });
-      assert.deepEqual(
-        bad,
-        [],
-        `${where}: serious or critical accessibility violations`,
-      );
+          const r = await window.axe.run(document, {
+            resultTypes: ["violations"],
+          });
+          delete root.dataset.theme;
+          if (scheme !== theme) return [`the ${theme} theme did not apply`];
+          return r.violations
+            .filter((v) => v.impact === "serious" || v.impact === "critical")
+            .map(
+              (v) =>
+                `${v.id} (${v.impact}): ${v.nodes.length} node(s), first ${v.nodes[0].target.join(" ")}`,
+            );
+        }, theme);
+        assert.deepEqual(
+          bad,
+          [],
+          `${where}, ${theme} theme: serious or critical accessibility violations`,
+        );
+      }
     };
     page.on("response", async (r) => {
       if (r.url().endsWith("/api/progress")) {
