@@ -431,13 +431,14 @@ func (a *app) learn(ctx context.Context, site, username string, accounts []accou
 	defer cancel()
 	var games []rawGame
 	var p *profile
+	var warning string
 	var err error
 	if filename != "" {
 		games, p, err = importData(filename, []byte(content))
 	} else {
 		if len(accounts) > 0 {
 			site, username = accounts[0].Site, accounts[0].Username
-			games, err = storedGames(a.dir, accounts)
+			games, warning, err = storedGames(a.dir, accounts)
 		} else {
 			games, _, err = a.recent(ctx, site, username, true)
 		}
@@ -486,6 +487,7 @@ func (a *app) learn(ctx context.Context, site, username string, accounts []accou
 	if err = a.saveProfile(p); err != nil {
 		return err
 	}
+	a.job.result = warning
 	a.current = p
 	a.game = chess.NewGame()
 	a.human = chess.White

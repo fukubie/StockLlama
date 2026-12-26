@@ -1477,8 +1477,12 @@ func TestLearnFromLinkedAccounts(t *testing.T) {
 	if code, data := request(t, a, "POST", "/api/learn", map[string]any{"accounts": accounts, "limit": 50}); code != 200 {
 		t.Fatal(code, string(data))
 	}
-	if j := waitJob(t, a); j.Error != "" {
+	j := waitJob(t, a)
+	if j.Error != "" {
 		t.Fatalf("job = %+v", j)
+	}
+	if j.Message != "Ready" {
+		t.Fatalf("message = %q with games for both accounts, want Ready", j.Message)
 	}
 	data, err := os.ReadFile(filepath.Join(a.dir, "profiles", "alpha.json"))
 	var saved profile
@@ -1492,6 +1496,35 @@ func TestLearnFromLinkedAccounts(t *testing.T) {
 	// Beta lost the Lichess game as Black; the shared game counts once, for Alpha.
 	if saved.Record["white_win"] != 2 || saved.Record["black_loss"] != 1 {
 		t.Fatalf("record = %v, want 2 white wins and 1 black loss", saved.Record)
+	}
+}
+
+func TestLearnWarnsAboutUnsyncedAccount(t *testing.T) {
+	old := startEngine
+	startEngine = func(string, engineOptions) (searchEngine, error) { return &countEngine{}, nil }
+	t.Cleanup(func() { startEngine = old })
+	alpha, beta := account{"chesscom", "Alpha"}, account{"lichess", "Beta"}
+	for _, tc := range []struct {
+		synced []account
+		want   string
+	}{
+		{[]account{alpha}, "No stored games for Beta on Lichess, so sync that account and build again to include them"},
+		{[]account{beta}, "No stored games for Alpha on Chess.com, so sync that account and build again to include them"},
+		{nil, "Task failed"},
+	} {
+		a := newApp(t.TempDir())
+		for _, ac := range tc.synced {
+			if _, err := addToStore(a.dir, ac.Site, ac.Username, []rawGame{linkedGame("", "Alpha", "Beta", "2026.10.03")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if code, data := request(t, a, "POST", "/api/learn", map[string]any{"accounts": []account{alpha, beta}, "limit": 50}); code != 200 {
+			t.Fatal(code, string(data))
+		}
+		j := waitJob(t, a)
+		if j.Message != tc.want || (j.Error == "") != (tc.synced != nil) || (a.current == nil) != (tc.synced == nil) {
+			t.Fatalf("synced %v: job = %+v, want message %q", tc.synced, j, tc.want)
+		}
 	}
 }
 

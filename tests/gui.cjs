@@ -349,6 +349,26 @@ const path = require("node:path");
     await page.locator("#analyseButton").click();
     await page.locator("#room").waitFor({ state: "visible", timeout: 120000 });
     assert.equal(await page.locator("#homeStatus").textContent(), "Ready 100%");
+    assert.equal(await page.locator("#toast").isVisible(), false);
+    // A linked account without stored games is named in the room, for longer than a usual toast (#386).
+    const warning =
+      "No stored games for SparringFriend on Lichess, so sync that account and build again to include them";
+    await page.route("**/api/learn", (route) => route.fulfill({ json: {} }));
+    await page.route("**/api/progress", (route) =>
+      route.fulfill({ json: { busy: false, percent: 100, message: warning } }),
+    );
+    await page.locator("#back").click();
+    await page.locator("#otherUsername").fill("SparringFriend");
+    await page.locator("#analyseButton").click();
+    await page.locator("#room").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#toast").textContent(), warning);
+    await page.waitForTimeout(8000);
+    assert.equal(await page.locator("#toast").isVisible(), true);
+    await page.locator("#toast").waitFor({ state: "hidden" });
+    await page.unrouteAll();
+    await page.evaluate(() => {
+      document.querySelector("#otherUsername").value = "";
+    });
     assert.equal(await page.locator("#board button").count(), 64);
     // Biggest leaks: hidden for a profile without tagged mistakes, shown above the facts for one with them (#314).
     for (const id of ["#leaksTitle", "#leakHeadline", "#leaks"])
