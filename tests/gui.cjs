@@ -283,6 +283,21 @@ const path = require("node:path");
     await page.waitForFunction(() =>
       document.querySelector("#homeStatus").textContent.startsWith("Cancelled"),
     );
+    // The second account's help text is visible, linked, and fits narrow screens (#387).
+    assert.equal(
+      await page.locator("#otherUsername").getAttribute("aria-describedby"),
+      "otherHelp",
+    );
+    for (const width of [760, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert(await page.locator("#otherHelp").isVisible());
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
     // With the "Also include" row empty, the learn request is unchanged.
     assert.equal(await page.locator("#otherUsername").inputValue(), "");
     assert.deepEqual(sent, [
