@@ -46,12 +46,12 @@ async function api(path, data) {
   if (!r.ok) throw Error(clean(value.error || "Request failed"));
   return value;
 }
-function toast(text, error = false) {
+function toast(text, error = false, ms = 6000) {
   clearTimeout(toastTimer);
   $("toast").textContent = clean(text);
   $("toast").classList.toggle("error", error);
   $("toast").hidden = false;
-  toastTimer = setTimeout(() => ($("toast").hidden = true), 6000);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), ms);
 }
 async function action(fn) {
   if (busy) return;
@@ -209,7 +209,11 @@ async function waitForJob(open = true) {
     if (j.error) throw Error(j.error);
     if (!j.busy) {
       await refresh();
-      if (open && state.profile && j.message !== "Cancelled") openRoom();
+      if (open && state.profile && j.message !== "Cancelled") {
+        openRoom();
+        // The room hides the home status, so a build warning needs the toast.
+        if (j.message !== "Ready") toast(j.message, false, 12000);
+      }
       return j;
     }
     await new Promise((r) => setTimeout(r, 250));
