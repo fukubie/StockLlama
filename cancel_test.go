@@ -120,6 +120,44 @@ func TestCancelAnalysis(t *testing.T) {
 	}
 }
 
+// A cancel during engine start wins over an error from the failed start, while
+// a failed start without a cancel keeps its own error.
+func TestCancelDuringEngineStart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cancel         bool
+		message, error string
+	}{
+		"cancelled start": {cancel: true, message: "Cancelled"},
+		"failed start":    {message: "Task failed", error: "stockfish timed out"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			starting, release := make(chan struct{}), make(chan struct{})
+			old := startEngine
+			startEngine = func(string, engineOptions) (searchEngine, error) {
+				close(starting)
+				<-release
+				return nil, errors.New("stockfish timed out")
+			}
+			t.Cleanup(func() { startEngine = old })
+			siteTransport(t)
+			a := newApp(t.TempDir())
+			if code, body := request(t, a, "POST", "/api/learn", map[string]any{"username": "Target", "limit": 1}); code != 200 {
+				t.Fatal(code, string(body))
+			}
+			<-starting
+			if tc.cancel {
+				if code, body := request(t, a, "POST", "/api/cancel", nil); code != 200 {
+					t.Fatal(code, string(body))
+				}
+			}
+			close(release)
+			if j := waitJob(t, a); j.Busy || j.Message != tc.message || j.Error != tc.error {
+				t.Fatalf("job = %+v, want %q with error %q", j, tc.message, tc.error)
+			}
+		})
+	}
+}
+
 func TestCancelDownload(t *testing.T) {
 	for path, body := range map[string]any{"/api/learn": map[string]any{"username": "Target"}, "/api/engine/install": nil} {
 		t.Run(path, func(t *testing.T) {
