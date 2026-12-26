@@ -98,3 +98,41 @@ func TestSyncChessComErrorNamesChessCom(t *testing.T) {
 		t.Fatalf("err = %v; want a chess.com error", err)
 	}
 }
+
+func TestSyncChessComGamesWithNoMoves(t *testing.T) {
+	unplayed := chessComGame("2", "2026.09", "chess")
+	unplayed.PGN = strings.Replace(unplayed.PGN, "1. e4 e5 2. Nf3 Nc6 ", "", 1)
+	played := chessComGame("1", "2026.09", "chess")
+	server, _ := chessComServer(t, map[string][]rawGame{"2026/09": {unplayed, played}})
+	for _, tc := range []struct {
+		name, file string
+		added      int
+	}{
+		{"new account", "", 1},
+		{"stored with a played game", unplayed.PGN + "\n\n" + played.PGN + "\n", 0},
+		{"stored alone", unplayed.PGN + "\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.file != "" {
+				path, err := storePath(dir, "chesscom", "target")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := atomicWrite(path, []byte(tc.file)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, want := range []int{tc.added, 0} {
+				added, err := syncChessCom(context.Background(), server.Client(), server.URL, dir, "target")
+				if err != nil || added != want {
+					t.Fatalf("syncChessCom = %d, %v; want %d", added, err, want)
+				}
+			}
+			games, _, err := storedGames(dir, []account{{"chesscom", "target"}})
+			if err != nil || len(games) != 1 {
+				t.Fatalf("storedGames = %d games, %v; want 1", len(games), err)
+			}
+		})
+	}
+}
