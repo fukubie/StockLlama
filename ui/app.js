@@ -1,4 +1,29 @@
 const $ = (id) => document.getElementById(id);
+// First, so a saved light theme shows as soon as this script runs (#390).
+function setTheme(light) {
+  const root = document.documentElement;
+  if (light) root.dataset.theme = "light";
+  else delete root.dataset.theme;
+  document.querySelector("meta[name=theme-color]").content =
+    getComputedStyle(root).getPropertyValue("--bg");
+  const next = light ? "Dark" : "Light";
+  $("themeButton").textContent = next;
+  $("themeButton").ariaLabel = `Switch to ${next.toLowerCase()} theme`;
+}
+try {
+  setTheme(localStorage.getItem("theme") === "light");
+} catch {
+  // Storage can be blocked. The page is already dark.
+}
+$("themeButton").onclick = () => {
+  const light = document.documentElement.dataset.theme !== "light";
+  setTheme(light);
+  try {
+    localStorage.setItem("theme", light ? "light" : "dark");
+  } catch {
+    // The theme still changes, but only until a reload.
+  }
+};
 const token = document.querySelector("meta[name=session]").content;
 const clean = (text) =>
   String(text)

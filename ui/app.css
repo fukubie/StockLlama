@@ -87,7 +87,7 @@ details summary{cursor:pointer}
 details{margin-top:14px}
 #workStatus{margin:var(--space-2) 0}
 #coachText{min-height:100px}
-@media(max-width:760px){main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
+@media(max-width:760px){header .row{gap:var(--space-1);justify-content:flex-end}header button{padding:9px 8px}.brand{white-space:nowrap}main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
 button{transition:background .15s,border-color .15s}
 .coach-panel{position:sticky;top:20px}
 #leaksTitle{margin-top:20px}

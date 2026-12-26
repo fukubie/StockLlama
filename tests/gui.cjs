@@ -164,6 +164,50 @@ const path = require("node:path");
         .querySelector("#engineNote")
         .textContent.includes("Stockfish ready"),
     );
+    // The header button switches themes and the choice survives a reload (#390).
+    const assertTheme = async (p, theme, color, name) => {
+      assert.deepEqual(
+        await p.evaluate(() => [
+          getComputedStyle(document.documentElement).colorScheme,
+          document.querySelector("meta[name=theme-color]").content,
+        ]),
+        [theme, color],
+      );
+      await p.getByRole("button", { name, exact: true }).waitFor();
+    };
+    const dark = ["dark", "#262421", "Switch to light theme"];
+    const light = ["light", "#f5f3ef", "Switch to dark theme"];
+    await assertTheme(page, ...dark);
+    await page.locator("#themeButton").click();
+    await assertTheme(page, ...light);
+    await page.reload();
+    await assertTheme(page, ...light);
+    await page.locator("#themeButton").press("Enter");
+    await assertTheme(page, ...dark);
+    await page.reload();
+    await assertTheme(page, ...dark);
+    // An unknown saved value means dark.
+    await page.evaluate(() => localStorage.setItem("theme", "other"));
+    await page.reload();
+    await assertTheme(page, ...dark);
+    await page.evaluate(() => localStorage.removeItem("theme"));
+    // With storage blocked the app still starts and the button still works.
+    const blocked = await browser.newPage();
+    await blocked.addInitScript(() =>
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("Blocked", "SecurityError");
+        },
+      }),
+    );
+    await blocked.goto(page.url());
+    await blocked
+      .locator("#engineNote", { hasText: "Stockfish ready" })
+      .waitFor();
+    await assertTheme(blocked, ...dark);
+    await blocked.locator("#themeButton").click();
+    await assertTheme(blocked, ...light);
+    await blocked.close();
     await page.locator("#openSettings").click();
     await page.locator("#settingsDialog").waitFor({ state: "visible" });
     await scanA11y("settings dialog");
