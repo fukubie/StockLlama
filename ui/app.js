@@ -16,6 +16,14 @@ let state,
   sampleSite,
   hintVersion = 0,
   toastTimer;
+const pieceNames = {
+  k: "king",
+  q: "queen",
+  r: "rook",
+  b: "bishop",
+  n: "knight",
+  p: "pawn",
+};
 const pieces = {
   K: "♚",
   Q: "♛",
@@ -308,9 +316,36 @@ function setModeUI() {
   $("color").value = boardData.human || "white";
   selected = "";
 }
-function drawBoard() {
+// The last move pair in words, or a single ply when the opponent opened or did not reply.
+function moveSentence() {
+  const { history, human, turn, outcome } = boardData;
+  const said = history
+    .slice(turn === human ? -2 : -1)
+    .map(({ san }, i, plies) => {
+      const move = san
+        .replace("O-O-O", "queenside castling")
+        .replace("O-O", "kingside castling")
+        .replace(/^[KQRBN]/, (p) => pieceNames[p.toLowerCase()] + " ")
+        .replace(/([a-h1-8])(?=[a-h][1-8])/, "$1 ") // Nbd2 is "knight b d2"
+        .replace(/ ?x/, " takes ")
+        .replace(
+          /=(.)/,
+          (_, p) => " promotes to " + pieceNames[p.toLowerCase()],
+        )
+        .replace("+", ", check")
+        .replace("#", ", checkmate");
+      const mine = (i === plies.length - 1) === (turn !== human);
+      return `${mine ? "You" : "Opponent"} played ${move}.`;
+    });
+  if (said.length && outcome !== "*") said.push(`Game finished ${outcome}.`);
+  return said.join(" ");
+}
+function drawBoard(announcement = "") {
   selected = "";
   renderSquares();
+  // The sentence covers the status text, so only one of the two is read out.
+  $("workStatus").ariaLive = announcement ? "off" : "polite";
+  $("moveStatus").textContent = announcement;
   $("workStatus").textContent = clean(boardData.message || "Your move");
   if (boardData.outcome && boardData.outcome !== "*")
     $("workStatus").textContent = "Game finished " + boardData.outcome;
@@ -401,14 +436,7 @@ function renderSquares() {
         (ch
           ? ", " +
             (ch === ch.toUpperCase() ? "white " : "black ") +
-            {
-              k: "king",
-              q: "queen",
-              r: "rook",
-              b: "bishop",
-              n: "knight",
-              p: "pawn",
-            }[ch.toLowerCase()]
+            pieceNames[ch.toLowerCase()]
           : ", empty") +
         state;
       // The label names the square, its piece and its state, so the rest is unchanged when it is.
@@ -450,7 +478,7 @@ async function sendMove(move) {
       ? await api("play", { move })
       : await api("drill", { index: drillIndex, move });
   if (boardData.solution) boardData.message += " Play " + boardData.solution;
-  drawBoard();
+  drawBoard(mode === "play" ? moveSentence() : "");
   $("move").value = "";
 }
 async function loadDrill() {
@@ -632,7 +660,7 @@ $("moveForm").onsubmit = (e) => {
 $("newGame").onclick = () =>
   action(async () => {
     boardData = await api("play", { reset: true, color: $("color").value });
-    drawBoard();
+    drawBoard(moveSentence());
   });
 $("playTab").onclick = () =>
   action(async () => {

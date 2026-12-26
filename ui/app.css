@@ -85,6 +85,7 @@ dialog h2{margin-bottom:var(--space-1)}
 details summary{cursor:pointer}
 details{margin-top:14px}
 #workStatus{margin:var(--space-2) 0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #coachText{min-height:100px}
 @media(max-width:760px){main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
 button{transition:background .15s,border-color .15s}

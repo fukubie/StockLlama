@@ -457,6 +457,15 @@ const path = require("node:path");
       document.querySelector("#workStatus").textContent.includes("learned"),
     );
     await named("e2, empty", "e4, white pawn");
+    // The move pair is announced once, by the hidden live region and not also by the status (#259).
+    const announced = () => page.locator("#moveStatus").textContent();
+    const statusLive = () =>
+      page.locator("#workStatus").getAttribute("aria-live");
+    assert.match(
+      await announced(),
+      /^You played e4\. Opponent played [a-z0-9 ,]+\.$/,
+    );
+    assert.equal(await statusLive(), "off");
     // Squares are updated in place, not rebuilt (#251).
     assert(
       await e4.evaluate(
@@ -542,6 +551,66 @@ const path = require("node:path");
       );
       await page.locator("[data-square=a1].dark").waitFor({ timeout: 5000 });
       await page.locator("[data-square=h1].light").waitFor({ timeout: 5000 });
+      // As Black the opponent opens; as White a new game clears the last announcement (#259).
+      assert.match(
+        await announced(),
+        color === "black" ? /^Opponent played [a-z0-9 ]+\.$/ : /^$/,
+      );
+      assert.equal(await statusLive(), color === "black" ? "off" : "polite");
+    }
+    // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
+    for (const [human, turn, outcome, sans, text] of [
+      [
+        "white",
+        "white",
+        "*",
+        ["e4", "e5", "Nf3", "Nbd7"],
+        "You played knight f3. Opponent played knight b d7.",
+      ],
+      [
+        "black",
+        "black",
+        "*",
+        ["e4", "O-O", "exd8=Q+"],
+        "You played kingside castling. Opponent played e takes d8 promotes to queen, check.",
+      ],
+      [
+        "white",
+        "black",
+        "1-0",
+        ["O-O-O", "a6", "Qxf7#"],
+        "You played queen takes f7, checkmate. Game finished 1-0.",
+      ],
+      [
+        "white",
+        "white",
+        "0-1",
+        ["g4", "Qh4#"],
+        "You played g4. Opponent played queen h4, checkmate. Game finished 0-1.",
+      ],
+    ]) {
+      await page.route("**/api/play", async (route) => {
+        const r = await route.fetch({ postData: { reset: true } });
+        return route.fulfill({
+          response: r,
+          json: {
+            ...(await r.json()),
+            human,
+            turn,
+            outcome,
+            history: sans.map((san) => ({ san })),
+          },
+        });
+      });
+      await page.locator("#move").fill("e4");
+      await page.locator("#moveButton").click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("#move").value === "" &&
+          !document.body.hasAttribute("aria-busy"),
+      );
+      assert.equal(await announced(), text);
+      await page.unroute("**/api/play");
     }
     await page.locator("#drillTab").click();
     await page.waitForFunction(() =>
@@ -549,6 +618,9 @@ const path = require("node:path");
         document.querySelector("#drillCount").textContent,
       ),
     );
+    // Practice says nothing about the game and leaves the status live (#259).
+    assert.equal(await announced(), "");
+    assert.equal(await statusLive(), "polite");
     await page.locator("#reveal").click();
     await page.waitForFunction(() =>
       document
