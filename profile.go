@@ -441,6 +441,70 @@ func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout
 	return parsePGN(string(text))
 }
 
+// readGame parses one PGN game. Comments before the first move are dropped
+// first: the chess library panics on them (index out of range in
+// moveListWithComments), and a panic in a background job would exit the app.
+// Any other library panic becomes an error for the same reason.
+func readGame(pgn string) (game *chess.Game, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			game, err = nil, fmt.Errorf("invalid PGN: %v", r)
+		}
+	}()
+	option, e := chess.PGN(strings.NewReader(stripLeadingComments(pgn)))
+	if e != nil {
+		return nil, e
+	}
+	return chess.NewGame(option), nil
+}
+
+// stripLeadingComments removes { } comments that appear before the first
+// move, keeping tag pairs, move numbers and later comments untouched.
+func stripLeadingComments(pgn string) string {
+	var out strings.Builder
+	seenMove := false
+	for i := 0; i < len(pgn); {
+		c := pgn[i]
+		switch {
+		case c == '[':
+			// Tag pair: copy to the closing bracket.
+			j := strings.IndexByte(pgn[i:], ']')
+			if j < 0 {
+				out.WriteString(pgn[i:])
+				return out.String()
+			}
+			out.WriteString(pgn[i : i+j+1])
+			i += j + 1
+		case c == '{':
+			j := strings.IndexByte(pgn[i:], '}')
+			if j < 0 {
+				j = len(pgn) - i - 1
+			}
+			if seenMove {
+				out.WriteString(pgn[i : i+j+1])
+			}
+			i += j + 1
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			out.WriteByte(c)
+			i++
+		default:
+			j := i
+			for j < len(pgn) && !strings.ContainsRune(" \t\n\r{", rune(pgn[j])) {
+				j++
+			}
+			word := pgn[i:j]
+			if !moveNumber.MatchString(word) && word != "1-0" && word != "0-1" && word != "1/2-1/2" && word != "*" {
+				seenMove = true
+			}
+			out.WriteString(word)
+			i = j
+		}
+	}
+	return out.String()
+}
+
+var moveNumber = regexp.MustCompile(`^\d+\.*$`)
+
 // parsePGN splits text into games and leaves out those with no moves, such as
 // abandoned games, so the result can be empty.
 func parsePGN(text string) ([]rawGame, error) {
@@ -488,11 +552,11 @@ func parsePGN(text string) ([]rawGame, error) {
 			position++
 		}
 		if !noMoves.MatchString(part) {
-			option, e := chess.PGN(strings.NewReader(part))
+			game, e := readGame(part)
 			if e != nil {
 				return nil, fmt.Errorf("%s has invalid PGN: %w", gameLabel(position, part), e)
 			}
-			if len(chess.NewGame(option).Moves()) == 0 {
+			if len(game.Moves()) == 0 {
 				return nil, fmt.Errorf("%s contains no valid moves", gameLabel(position, part))
 			}
 			games = append(games, rawGame{PGN: part})
@@ -752,11 +816,10 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		if raw.Rules != "" && raw.Rules != "chess" {
 			continue
 		}
-		option, err := chess.PGN(strings.NewReader(raw.PGN))
+		g, err := readGame(raw.PGN)
 		if err != nil {
 			continue
 		}
-		g := chess.NewGame(option)
 		parsed[i] = g
 		player := cmp.Or(raw.Player, username)
 		target := chess.NoColor
