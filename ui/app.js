@@ -374,7 +374,7 @@ function renderSquares() {
         b = squares[y * 8 + x];
       let cls =
         "square " +
-        ((file + rank) % 2 ? "light" : "dark") +
+        ((file + rank) % 2 ? "dark" : "light") +
         (ch ? (ch === ch.toUpperCase() ? " white" : " black") : "");
       if (last && (sq === last.slice(0, 2) || sq === last.slice(2, 4)))
         cls += " last";

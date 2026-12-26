@@ -507,6 +507,22 @@ const path = require("node:path");
     await page.locator("#newGame").click();
     await checked.waitFor({ state: "detached" });
     await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    // a1 is dark and h1 is light from both sides (#378).
+    for (const [color, bottomLeft] of [
+      ["black", "h8"],
+      ["white", "a1"],
+    ]) {
+      await page.locator("#color").selectOption(color);
+      await page.locator("#newGame").click();
+      await page.waitForFunction(
+        (sq) =>
+          document.querySelectorAll("#board button")[56].dataset.square ===
+            sq && !document.body.hasAttribute("aria-busy"),
+        bottomLeft,
+      );
+      await page.locator("[data-square=a1].dark").waitFor({ timeout: 5000 });
+      await page.locator("[data-square=h1].light").waitFor({ timeout: 5000 });
+    }
     await page.locator("#drillTab").click();
     await page.waitForFunction(() =>
       /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
