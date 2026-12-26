@@ -884,6 +884,64 @@ func TestFetchLichessGamesHasDeadline(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// stalledLichess sends the start of an export, then finishes it after delay.
+func stalledLichess(t *testing.T, delay time.Duration) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, demo[:20])
+		w.(http.Flusher).Flush()
+		select {
+		case <-time.After(delay):
+			fmt.Fprint(w, demo[20:])
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestGetLichessPGNOutlastsClientTimeout(t *testing.T) {
+	s := stalledLichess(t, 600*time.Millisecond)
+	client := &http.Client{Timeout: 200 * time.Millisecond, Transport: s.Client().Transport}
+	g, e := getLichessPGN(context.Background(), client, s.URL, 10*time.Second)
+	if e != nil || len(g) != 1 || g[0].PGN != demo {
+		t.Fatal(g, e)
+	}
+}
+
+func TestGetLichessPGNCancelledDuringBody(t *testing.T) {
+	s := stalledLichess(t, 10*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		res, err := s.Client().Transport.RoundTrip(r)
+		// The headers are in, so this lands while the body is being read.
+		time.AfterFunc(50*time.Millisecond, cancel)
+		return res, err
+	})}
+	start := time.Now()
+	_, e := getLichessPGN(ctx, client, s.URL, time.Minute)
+	if !errors.Is(e, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", e)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("cancelling took %v", d)
+	}
+}
+
+func TestGetLichessPGNDeadlineEndsSlowBody(t *testing.T) {
+	s := stalledLichess(t, 10*time.Second)
+	start := time.Now()
+	_, e := getLichessPGN(context.Background(), s.Client(), s.URL, 200*time.Millisecond)
+	if e == nil {
+		t.Fatal("expected the deadline to end the request")
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("the deadline took %v to end the request", d)
+	}
+}
+
 func TestSyncLichess(t *testing.T) {
 	game := func(id, date, clock string) string {
 		return "[Event \"Synthetic\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[UTCDate \"" + date + "\"]\n[UTCTime \"" + clock + "\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0"
