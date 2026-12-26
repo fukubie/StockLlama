@@ -478,6 +478,42 @@ func TestPGNWrappedCommentStartingWithTagPair(t *testing.T) {
 		}
 	}
 }
+
+func TestPGNSkipsGamesWithNoMoves(t *testing.T) {
+	headers := "[Event \"Unplayed\"]\n[White \"Stranger\"]\n[ECO \"A00\"]"
+	for _, tc := range []struct{ name, unplayed string }{
+		{"result only", headers + "\n\n1-0"},
+		{"unfinished", headers + "\n\n*"},
+		{"move number", headers + "\n\n1. *"},
+		{"comment", headers + "\n\n{ Game abandoned } 0-1"},
+		{"escape line", headers + "\n\n1/2-1/2\n\n% separator"},
+		{"headers only", headers},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, text := range []string{
+				tc.unplayed + "\n\n" + demo + "\n\n" + demo,
+				demo + "\n\n" + tc.unplayed + "\n\n" + demo,
+				demo + "\n\n" + demo + "\n\n" + tc.unplayed,
+			} {
+				g, err := parsePGN(strings.ReplaceAll(text, "\n", "\r\n"))
+				if err != nil || len(g) != 2 {
+					t.Fatalf("got %d games, want 2: %v", len(g), err)
+				}
+				for _, game := range g {
+					if strings.Contains(game.PGN, "Stranger") {
+						t.Fatalf("headers of the unplayed game joined another game: %q", game.PGN)
+					}
+				}
+			}
+			if _, _, err := importData("games.pgn", []byte(tc.unplayed)); err == nil || err.Error() != "file contains no PGN games with moves" {
+				t.Fatalf("file with no played game: err = %v", err)
+			}
+		})
+	}
+	if _, err := parsePGN(demo + "\n\n[Event \"Bad\"]\n\n1. z9 *"); err == nil {
+		t.Fatal("unreadable moves were skipped, want an error")
+	}
+}
 func TestImports(t *testing.T) {
 	games, _ := json.Marshal([]rawGame{{PGN: demo}})
 	wrapped, _ := json.Marshal(map[string]any{"games": []rawGame{{PGN: demo}}})
@@ -918,6 +954,15 @@ func TestSyncLichess(t *testing.T) {
 	}
 	if !strings.Contains(query, "opening=true") {
 		t.Fatalf("second sync query %q, want opening=true", query)
+	}
+}
+func TestSyncLichessOnlyGamesWithNoMoves(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "[Event \"Synthetic\"]\n[Site \"https://lichess.org/Unplayed\"]\n\n1-0\n\n\n")
+	}))
+	defer s.Close()
+	if added, e := syncLichess(context.Background(), s.Client(), s.URL, t.TempDir(), "target"); e != nil || added != 0 {
+		t.Fatalf("sync = %d, %v; want 0 games and no error", added, e)
 	}
 }
 func TestSyncLichessErrors(t *testing.T) {

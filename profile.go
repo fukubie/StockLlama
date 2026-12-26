@@ -435,19 +435,21 @@ func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout
 	if err != nil {
 		return nil, fmt.Errorf("lichess request failed: %w", err)
 	}
-	if strings.TrimSpace(string(text)) == "" {
-		return []rawGame{}, nil
-	}
 	return parsePGN(string(text))
 }
+
+// parsePGN splits text into games and leaves out those with no moves, such as
+// abandoned games, so the result can be empty.
 func parsePGN(text string) ([]rawGame, error) {
 	text = strings.TrimPrefix(text, "\ufeff")
-	// Split only at a new header section after movetext; comments and variations stay with their game.
+	// Split only at a new header section after movetext, or at a second Event tag when
+	// a game has headers alone; comments and variations stay with their game.
 	starts := pgnTagPair.FindAllStringIndex(text, -1)
 	offsets := []int{0}
 	previous := 0
 	// PGN comments do not nest, so one flag tells whether a header-like line is inside { }.
 	inComment := false
+	hasEvent := false
 	for _, s := range starts {
 		for _, line := range strings.Split(text[previous:s[0]], "\n") {
 			// A % line is an escape line only outside a comment; inside one it is comment text.
@@ -463,8 +465,13 @@ func parsePGN(text string) ([]rawGame, error) {
 				}
 			}
 		}
-		if !inComment && hasMovetext(text[previous:s[0]]) {
-			offsets = append(offsets, s[0])
+		if !inComment {
+			isEvent := eventTag.MatchString(text[s[0]:s[1]])
+			if hasMovetext(text[previous:s[0]]) || isEvent && hasEvent {
+				offsets = append(offsets, s[0])
+				hasEvent = false
+			}
+			hasEvent = hasEvent || isEvent
 		}
 		previous = s[0]
 	}
@@ -472,7 +479,7 @@ func parsePGN(text string) ([]rawGame, error) {
 	games := []rawGame{}
 	for i := 0; i+1 < len(offsets); i++ {
 		part := strings.TrimSpace(text[offsets[i]:offsets[i+1]])
-		if part != "" {
+		if !noMoves.MatchString(part) {
 			option, e := chess.PGN(strings.NewReader(part))
 			if e != nil {
 				return nil, fmt.Errorf("invalid PGN: %w", e)
@@ -482,9 +489,6 @@ func parsePGN(text string) ([]rawGame, error) {
 			}
 			games = append(games, rawGame{PGN: part})
 		}
-	}
-	if len(games) == 0 {
-		return nil, fmt.Errorf("file contains no PGN games")
 	}
 	return games, nil
 }
@@ -524,6 +528,12 @@ var (
 // comment line that starts with an annotation like [%clk 0:09:58] stays movetext.
 var pgnTagPair = regexp.MustCompile(`(?m)^\s*\[[A-Za-z0-9_]+\s*"`)
 
+var eventTag = regexp.MustCompile(`\[Event\s*"`)
+
+// noMoves matches a game made only of tag pairs, comments, % lines, move numbers
+// and a result. Anything else is left to the PGN parser, which reports bad text.
+var noMoves = regexp.MustCompile(`^(?:\s|\[[A-Za-z0-9_]+\s*"[^\n]*"\s*\]|\{[^}]*\}|%[^\n]*|\d+\.+|1-0|0-1|1/2-1/2|\*)*$`)
+
 // hasMovetext reports whether s contains a non-blank line that is not a header.
 func hasMovetext(s string) bool {
 	for _, line := range strings.Split(s, "\n") {
@@ -541,6 +551,9 @@ func importData(name string, data []byte) ([]rawGame, *profile, error) {
 	switch {
 	case strings.HasSuffix(strings.ToLower(name), ".pgn"):
 		g, e := parsePGN(string(data))
+		if e == nil && len(g) == 0 {
+			e = fmt.Errorf("file contains no PGN games with moves")
+		}
 		return g, nil, e
 	case strings.HasSuffix(strings.ToLower(name), ".csv"):
 		rows, e := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\ufeff"))).ReadAll()

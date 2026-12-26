@@ -36,7 +36,7 @@ func loadStore(dir, site, username string) ([]rawGame, error) {
 }
 
 // addToStore appends the games not stored yet, matched by gameID, and rewrites
-// the file atomically. It reports how many games were added.
+// the file atomically. Games with no moves are left out. It reports how many games were added.
 func addToStore(dir, site, username string, games []rawGame) (added int, err error) {
 	path, err := storePath(dir, site, username)
 	if err != nil {
@@ -52,7 +52,7 @@ func addToStore(dir, site, username string, games []rawGame) (added int, err err
 	}
 	for _, g := range games {
 		id := gameID(g.PGN)
-		if seen[id] {
+		if seen[id] || noMoves.MatchString(g.PGN) {
 			continue
 		}
 		seen[id] = true
