@@ -90,6 +90,19 @@ const path = require("node:path");
         .textContent.includes("Stockfish ready"),
     );
     await scanA11y("home");
+    // The landing card holds only the main action; the second account stays part of its form (#265).
+    assert.deepEqual(
+      await page
+        .locator("#home .panel")
+        .locator("input:visible, select:visible, button:visible")
+        .evaluateAll((all) => all.map((e) => e.id)),
+      ["site", "username", "learnButton"],
+    );
+    for (const id of ["#otherSite", "#otherUsername"])
+      assert.equal(
+        await page.locator(id).evaluate((e) => e.form?.id),
+        "learnForm",
+      );
     // Skip link and landmarks: the first Tab reaches the skip link, Enter moves focus to main (#246).
     const skip = page.locator(".skip-link");
     assert.equal(
