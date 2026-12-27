@@ -139,8 +139,23 @@ const path = require("node:path");
           .count(),
         1,
       );
-    for (const view of ["#home", "#room"])
-      assert.equal(await page.locator(view + " h1").count(), 1);
+    // Each view shows one h1, and the header shows the room controls only in the room (#246, #267).
+    const roomControls = [
+      "#back",
+      "#playerTitle",
+      "#playTab",
+      "#drillTab",
+      "#export",
+      "#toggleCoach",
+    ];
+    const assertHeader = async (inRoom) => {
+      assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1);
+      for (const id of roomControls)
+        assert.equal(await page.locator("header " + id).isVisible(), inRoom);
+      for (const id of ["#themeButton", "#openSettings"])
+        assert.equal(await page.locator("header " + id).isVisible(), true);
+    };
+    await assertHeader(false);
     // An older installed release shows the update note and the Update label; a matching or empty one keeps today's text.
     for (const [release, note, label] of [
       [
@@ -529,6 +544,42 @@ const path = require("node:path");
         });
       assert(ratio >= 4.5, `${square} coordinate contrast is ${ratio}`);
     }
+    // The header is one row on desktop and never scrolls sideways, even with the longest name (#267).
+    await assertHeader(true);
+    const shortName = await page.evaluate(() => {
+      const name = state.profile.username;
+      state.profile.username = "W".repeat(30);
+      openRoom();
+      return name;
+    });
+    for (const width of [1280, 1024, 800, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const header = await page.evaluate(() => {
+        const boxes = [
+          ...document.querySelectorAll(
+            ".brand, #back, #playerTitle, .tabs button, #export, header button",
+          ),
+        ].map((e) => e.getBoundingClientRect());
+        return {
+          oneRow:
+            Math.max(...boxes.map((b) => b.top)) <
+            Math.min(...boxes.map((b) => b.bottom)),
+          fits:
+            document.documentElement.scrollWidth <= innerWidth &&
+            boxes.every((b) => b.left >= 0 && b.right <= innerWidth),
+          nameWidth: document.querySelector("#playerTitle").clientWidth,
+        };
+      });
+      assert.equal(header.fits, true, `header fits at ${width}px`);
+      assert(header.nameWidth >= 70, `player name is readable at ${width}px`);
+      if (width >= 1024)
+        assert.equal(header.oneRow, true, `one header row at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await page.evaluate((name) => {
+      state.profile.username = name;
+      openRoom();
+    }, shortName);
     // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
     const ringAfterTab = async (from) => {
       await page.locator(from).focus();
@@ -552,7 +603,7 @@ const path = require("node:path");
       width: "3px",
       offset: "2px",
     });
-    assert.deepEqual(await ringAfterTab("#drillTab"), {
+    assert.deepEqual(await ringAfterTab("#openSettings"), {
       square: true,
       visible: true,
       style: "solid",
@@ -650,13 +701,18 @@ const path = require("node:path");
         () =>
           document.activeElement.dataset.square || document.activeElement.id,
       );
-    await page.locator("#drillTab").focus();
+    // Settings is the last control in the header, just before the board (#267).
+    await page.locator("#openSettings").focus();
     await press("Tab");
     const entered = await focused();
     assert.match(entered, /^[a-h][1-8]$/);
     await press("Tab");
     assert.equal(await focused(), "move");
     await press("Shift+Tab");
+    assert.equal(await focused(), entered);
+    await press("Shift+Tab");
+    assert.equal(await focused(), "openSettings");
+    await press("Tab");
     assert.equal(await focused(), entered);
     // Eight steps each way reach the corner and stop at the edges.
     await press(...Array(8).fill("ArrowLeft"), ...Array(8).fill("ArrowDown"));
@@ -808,7 +864,13 @@ const path = require("node:path");
       assert.equal(await announced(), text);
       await page.unroute("**/api/play");
     }
+    const pressed = () =>
+      page
+        .locator(".tabs button")
+        .evaluateAll((tabs) => tabs.map((b) => b.getAttribute("aria-pressed")));
+    assert.deepEqual(await pressed(), ["true", "false"]);
     await page.locator("#drillTab").click();
+    assert.deepEqual(await pressed(), ["false", "true"]);
     await page.waitForFunction(() =>
       /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
         document.querySelector("#drillCount").textContent,
@@ -868,6 +930,7 @@ const path = require("node:path");
     ];
     fs.writeFileSync(exported, JSON.stringify(saved));
     await page.locator("#back").click();
+    await assertHeader(false);
     await page.locator("#importFile").setInputFiles(exported);
     let replaceMessage = "";
     page.once("dialog", (d) => {

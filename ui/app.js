@@ -295,7 +295,9 @@ function openRoom() {
   drillIndex = 0;
   $("home").hidden = true;
   $("room").hidden = false;
-  $("playerTitle").textContent = "Prepare for " + profile.username;
+  $("roomBar").hidden = false;
+  $("playerTitle").textContent = profile.username;
+  $("playerTitle").title = profile.username; // the header can cut a long name short
   $("gameCount").textContent = profile.games;
   $("moveCount").textContent = profile.analysed_moves;
   $("puzzleCount").textContent = profile.puzzle_count;
@@ -319,7 +321,6 @@ function openRoom() {
         return p;
       }),
   );
-  $("toggleCoach").hidden = false;
   setCoachOpen(true);
   $("chatLog").replaceChildren();
   $("drillTab").disabled = !profile.puzzle_count;
@@ -329,8 +330,8 @@ function openRoom() {
   window.scrollTo(0, 0);
 }
 function setModeUI() {
-  $("playTab").classList.toggle("active", mode === "play");
-  $("drillTab").classList.toggle("active", mode === "drill");
+  $("playTab").ariaPressed = mode === "play";
+  $("drillTab").ariaPressed = mode === "drill";
   $("playControls").hidden = mode !== "play";
   $("drillControls").hidden = mode !== "drill";
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
@@ -598,7 +599,7 @@ $("removeButton").onclick = () =>
   });
 $("back").onclick = () => {
   hintVersion++;
-  $("toggleCoach").hidden = true;
+  $("roomBar").hidden = true;
   $("room").hidden = true;
   $("home").hidden = false;
   refresh().catch((e) => toast(e.message, true));
