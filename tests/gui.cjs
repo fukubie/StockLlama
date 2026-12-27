@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData, openRoom, state */
+/* global boardData, clickSquare, openRoom, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -810,6 +810,201 @@ const path = require("node:path");
       );
       assert.equal(await statusLive(), color === "black" ? "off" : "polite");
     }
+    // Pieces can be dragged with the mouse (#254).
+    const centre = async (p, square) => {
+      const r = await p.locator(`[data-square=${square}]`).boundingBox();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    };
+    const drag = async (from, to) => {
+      await page.mouse.move(...(await centre(page, from)));
+      await page.mouse.down();
+      await page.mouse.move(...(await centre(page, to)), { steps: 5 });
+      await page.mouse.up();
+    };
+    const moved = (p) =>
+      p.waitForFunction(
+        () =>
+          boardData.history.length > 0 &&
+          !document.body.hasAttribute("aria-busy"),
+      );
+    const newGame = async (p) => {
+      await p.locator("#newGame").click();
+      await p.waitForFunction(
+        () =>
+          boardData.last_move === "" &&
+          !document.body.hasAttribute("aria-busy"),
+      );
+    };
+    const recordPlays = (p) => {
+      const plays = [];
+      p.on("request", (r) => {
+        if (r.url().endsWith("/api/play")) plays.push(r.postDataJSON());
+      });
+      return plays;
+    };
+    // After a drag the dragged square is the one Tab stop, and the keyboard still works from it.
+    const keysWorkFrom = async (p, square, above) => {
+      const stops = () =>
+        p
+          .locator('#board [tabindex="0"]')
+          .evaluateAll((bs) => bs.map((b) => b.dataset.square));
+      const focused = () =>
+        p.evaluate(() => document.activeElement.dataset.square);
+      assert.deepEqual(await stops(), [square]);
+      assert.equal(await focused(), square);
+      await p.keyboard.press("ArrowUp");
+      assert.deepEqual(await stops(), [above]);
+      assert.equal(await focused(), above);
+      await p.evaluate(() => clickSquare(boardData.legal[0].slice(0, 2)));
+      assert.equal(await p.locator("#board .square.selected").count(), 1);
+      await p.keyboard.press("Escape");
+      assert.equal(await p.locator("#board .square.selected").count(), 0);
+    };
+    const plays = recordPlays(page);
+    const copy = page.locator(".drag-piece");
+    const selectedSquares = page.locator("#board .square.selected");
+    // The copy follows the pointer without covering the square below it or being read out.
+    const e5 = await centre(page, "e5");
+    await page.mouse.move(...(await centre(page, "e2")));
+    await page.mouse.down();
+    await page.mouse.move(...e5, { steps: 5 });
+    assert.equal(await copy.getAttribute("aria-hidden"), "true");
+    const box = await copy.boundingBox();
+    assert(Math.abs(box.x + box.width / 2 - e5[0]) < 2);
+    assert(Math.abs(box.y + box.height / 2 - e5[1]) < 2);
+    assert.equal(
+      await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y).dataset.square,
+        e5,
+      ),
+      "e5",
+    );
+    // An illegal drop snaps back, also off the board or on another own piece, and is not a click.
+    await page.mouse.up();
+    assert.equal(await copy.count(), 0);
+    assert.equal(await selectedSquares.count(), 0);
+    await drag("e2", "d2");
+    assert.equal(await selectedSquares.count(), 0);
+    await page.mouse.move(...(await centre(page, "e2")));
+    await page.mouse.down();
+    await page.mouse.move(5, 5, { steps: 5 });
+    await page.mouse.up();
+    assert.equal(await copy.count(), 0);
+    assert.equal(await selectedSquares.count(), 0);
+    // Escape cancels a drag.
+    await page.mouse.move(...(await centre(page, "e2")));
+    await page.mouse.down();
+    await page.mouse.move(...(await centre(page, "e4")), { steps: 5 });
+    await page.keyboard.press("Escape");
+    assert.equal(await copy.count(), 0);
+    await page.mouse.up();
+    assert.equal(await selectedSquares.count(), 0);
+    // The secondary button does not drag.
+    await page.mouse.move(...(await centre(page, "e2")));
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(...e5, { steps: 5 });
+    assert.equal(await copy.count(), 0);
+    await page.mouse.up({ button: "right" });
+    assert.deepEqual(plays, []);
+    await named("e2, white pawn", "e5, empty");
+    // A legal drop sends one move and selects nothing.
+    await drag("e2", "e4");
+    await moved(page);
+    assert.deepEqual(plays, [{ move: "e2e4" }]);
+    assert.equal(await copy.count(), 0);
+    assert.equal(await selectedSquares.count(), 0);
+    await keysWorkFrom(page, "e2", "e3");
+    // A press that barely moves is still a click, and click-to-move works after a drag.
+    await newGame(page);
+    plays.length = 0;
+    await page.mouse.move(...(await centre(page, "d2")));
+    await page.mouse.down();
+    await page.mouse.move(...(await centre(page, "d2")).map((v) => v + 2));
+    await page.mouse.up();
+    assert.equal(await selectedSquares.getAttribute("data-square"), "d2");
+    await page.locator("[data-square=d4]").click();
+    await moved(page);
+    assert.deepEqual(plays, [{ move: "d2d4" }]);
+    // A drag works from Black's side and promotes to the chosen piece. The position is mocked.
+    await page.route("**/api/play", async (route) => {
+      const r = await route.fetch({ postData: { reset: true } });
+      return route.fulfill({
+        response: r,
+        json: {
+          ...(await r.json()),
+          fen: "4k3/8/8/8/8/8/p7/4K3 b - - 0 1",
+          human: "black",
+          turn: "black",
+          legal: ["a2a1q", "a2a1r", "a2a1b", "a2a1n"],
+        },
+      });
+    });
+    await page.locator("#newGame").click();
+    await page.locator("[data-square=a2].black").waitFor();
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await page.locator("#promotion").selectOption("n");
+    plays.length = 0;
+    await drag("a2", "a1");
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    assert.deepEqual(plays, [{ move: "a2a1n" }]);
+    await page.locator("#promotion").selectOption("q");
+    await page.unroute("**/api/play");
+    await newGame(page);
+    // A finger drags too, without scrolling the page, and a cancelled touch snaps back (#254).
+    const touchContext = await browser.newContext({
+      viewport: { width: 390, height: 500 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await touchContext.newPage();
+    phone.on("pageerror", (e) => errors.push(e.message));
+    await phone.goto(page.url());
+    await phone.waitForFunction(() => state?.profile);
+    await phone.evaluate(() => openRoom());
+    await phone.evaluate(() =>
+      document.querySelector("#board").scrollIntoView({ block: "center" }),
+    );
+    const cdp = await touchContext.newCDPSession(phone);
+    const touch = (type, ...points) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+      });
+    const touchDrag = async (from, to, end) => {
+      const [x, y] = await centre(phone, from);
+      const [x2, y2] = await centre(phone, to);
+      await touch("touchStart", [x, y]);
+      for (let i = 1; i <= 5; i++)
+        await touch("touchMove", [
+          x + ((x2 - x) * i) / 5,
+          y + ((y2 - y) * i) / 5,
+        ]);
+      assert.equal(await phone.locator(".drag-piece").count(), 1);
+      // Rest before lifting: Chrome drops a tap that comes soon after a fling.
+      await phone.waitForTimeout(150);
+      await touch("touchMove", [x2, y2]);
+      await touch(end);
+    };
+    const touchPlays = recordPlays(phone);
+    const scrollY = await phone.evaluate(() => window.scrollY);
+    await touchDrag("e2", "e4", "touchCancel");
+    await phone.locator(".drag-piece").waitFor({ state: "detached" });
+    assert.equal(await phone.locator("#board .selected").count(), 0);
+    assert.deepEqual(touchPlays, []);
+    await touchDrag("e2", "e4", "touchEnd");
+    await moved(phone);
+    assert.deepEqual(touchPlays, [{ move: "e2e4" }]);
+    assert.equal(await phone.evaluate(() => window.scrollY), scrollY);
+    assert.equal(await phone.locator(".drag-piece").count(), 0);
+    await keysWorkFrom(phone, "e2", "e3");
+    // Tapping two squares still moves.
+    await newGame(phone);
+    touchPlays.length = 0;
+    await phone.locator("[data-square=d2]").tap();
+    await phone.locator("[data-square=d4]").tap();
+    await moved(phone);
+    assert.deepEqual(touchPlays, [{ move: "d2d4" }]);
+    await touchContext.close();
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
       [
@@ -1022,7 +1217,8 @@ const path = require("node:path");
         !document.body.hasAttribute("aria-busy"),
     );
     await drillShows("3 / 3 · 2 solved · ");
-    await solveDrill();
+    // Dragging the answer solves a drill too (#254).
+    await drag(drill.best_move.slice(0, 2), drill.best_move.slice(2, 4));
     await drillShows("3 / 3 · 3 solved · ");
     await page.locator("#nextDrill").click();
     await drillShows("2 / 3 · 3 solved · ");
@@ -1068,7 +1264,7 @@ const path = require("node:path");
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

@@ -407,6 +407,8 @@ const squares = Array.from({ length: 64 }, (_, i) => {
 });
 $("board").append(...squares);
 $("board").onclick = (e) => {
+  // Firefox fires a click after a drag. Keyboard clicks have no detail.
+  if (dragged && e.detail) return;
   const b = e.target.closest(".square");
   if (!b) return;
   b.focus(); // Safari does not focus a clicked button.
@@ -521,6 +523,60 @@ function clickSquare(sq) {
   selected = legal.some((m) => m.startsWith(sq)) ? sq : "";
   renderSquares();
 }
+// A press on a piece that can move becomes a drag after a few pixels; until then it is a click.
+let drag,
+  dragged = false;
+const canMove = (prefix) =>
+  (boardData.legal || []).some((m) => m.startsWith(prefix));
+$("board").onpointerdown = (e) => {
+  if (drag) return;
+  dragged = false;
+  const square = e.target.closest(".square");
+  if (busy || e.button || !e.isPrimary || !square) return;
+  const from = square.dataset.square;
+  if (!canMove(from)) return;
+  square.setPointerCapture(e.pointerId);
+  drag = { id: e.pointerId, square, from, x: e.clientX, y: e.clientY };
+};
+$("board").onpointermove = (e) => {
+  if (e.pointerId !== drag?.id) return;
+  if (!drag.piece) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    dragged = true;
+    selected = "";
+    clickSquare(drag.from);
+    // The position changed, or a move is being sent, since the press.
+    if (!selected) {
+      drag = undefined;
+      return;
+    }
+    drag.square.focus({ preventScroll: true }); // As a click does.
+    // Inside its square the copy keeps the piece's colour and size.
+    drag.piece = drag.square.querySelector("span").cloneNode(true);
+    drag.piece.className = "drag-piece";
+    drag.square.append(drag.piece);
+  }
+  drag.piece.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
+};
+function endDrag(e) {
+  if (e.pointerId !== drag?.id) return;
+  const { piece, from } = drag;
+  drag = undefined;
+  if (!piece) return;
+  piece.remove();
+  const to =
+    e.type === "pointerup" &&
+    document.elementFromPoint(e.clientX, e.clientY)?.closest(".square")?.dataset
+      .square;
+  // Back on its own square the piece stays selected, as after a click.
+  if (to === from) return;
+  if (selected === from && canMove(from + to)) return clickSquare(to);
+  selected = "";
+  renderSquares();
+}
+$("board").onpointerup = endDrag;
+$("board").onpointercancel = endDrag;
+$("board").onlostpointercapture = endDrag;
 async function sendMove(move) {
   boardData =
     mode === "play"
