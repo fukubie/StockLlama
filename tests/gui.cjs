@@ -486,7 +486,7 @@ const path = require("node:path");
       width: "3px",
       offset: "2px",
     });
-    assert.deepEqual(await ringAfterTab("#board button >> nth=0"), {
+    assert.deepEqual(await ringAfterTab("#drillTab"), {
       square: true,
       visible: true,
       style: "solid",
@@ -575,6 +575,61 @@ const path = require("node:path");
         boardData.last_move === "" && !document.body.hasAttribute("aria-busy"),
     );
     assert.deepEqual(await lastSquares(), []);
+    // The board is one Tab stop, and e2-e4 can be played with only the keyboard (#257).
+    const press = async (...keys) => {
+      for (const key of keys) await page.keyboard.press(key);
+    };
+    const focused = () =>
+      page.evaluate(
+        () =>
+          document.activeElement.dataset.square || document.activeElement.id,
+      );
+    await page.locator("#drillTab").focus();
+    await press("Tab");
+    const entered = await focused();
+    assert.match(entered, /^[a-h][1-8]$/);
+    await press("Tab");
+    assert.equal(await focused(), "move");
+    await press("Shift+Tab");
+    assert.equal(await focused(), entered);
+    // Eight steps each way reach the corner and stop at the edges.
+    await press(...Array(8).fill("ArrowLeft"), ...Array(8).fill("ArrowDown"));
+    assert.equal(await focused(), "a1");
+    // Arrows do not scroll the page, even at an edge, and browser shortcuts such as Alt+Left still work.
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [false, true].map((altKey) =>
+          document.activeElement.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "ArrowLeft",
+              altKey,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+        ),
+      ),
+      [false, true],
+    );
+    await press(...Array(4).fill("ArrowRight"), "ArrowUp", "Enter");
+    await named("e2, white pawn, selected", "e4, empty, legal move");
+    await press("Escape");
+    await named("e2, white pawn", "e4, empty");
+    await press("Enter", "ArrowUp", "ArrowUp", "Space");
+    await page.waitForFunction(
+      () =>
+        boardData.last_move !== "" && !document.body.hasAttribute("aria-busy"),
+    );
+    await named("e2, empty", "e4, white pawn");
+    assert.equal(await focused(), "e4");
+    // A clicked square becomes the Tab stop.
+    await page.locator("[data-square=g1]").click();
+    assert.deepEqual(
+      await page
+        .locator('#board [tabindex="0"]')
+        .evaluateAll((bs) => bs.map((b) => b.dataset.square)),
+      ["g1"],
+    );
     // A king in check is highlighted, also on a last-move or selected square, and the highlight clears with the check (#253).
     // The engine's replies vary, so the checked position is mocked.
     const checked = page.locator("#board .square.check");
@@ -622,6 +677,10 @@ const path = require("node:path");
       );
       await page.locator("[data-square=a1].dark").waitFor({ timeout: 5000 });
       await page.locator("[data-square=h1].light").waitFor({ timeout: 5000 });
+      // The arrow keys follow the screen from both sides (#257).
+      await page.locator(`[data-square=${bottomLeft}]`).focus();
+      await press("ArrowUp", "ArrowRight");
+      assert.equal(await focused(), color === "black" ? "g7" : "b2");
       // As Black the opponent opens; as White a new game clears the last announcement (#259).
       assert.match(
         await announced(),

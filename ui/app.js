@@ -402,15 +402,42 @@ async function updateHint() {
   }
 }
 // The 64 squares are created once, in screen order, and renderSquares updates them in place.
-const squares = Array.from({ length: 64 }, () => {
+const squares = Array.from({ length: 64 }, (_, i) => {
   const b = document.createElement("button");
   b.type = "button";
+  b.tabIndex = i ? -1 : 0;
   return b;
 });
 $("board").append(...squares);
 $("board").onclick = (e) => {
   const b = e.target.closest(".square");
-  if (b) clickSquare(b.dataset.square);
+  if (!b) return;
+  b.focus(); // Safari does not focus a clicked button.
+  clickSquare(b.dataset.square);
+};
+// Only the last focused square is a Tab stop; the arrow keys reach the others.
+$("board").addEventListener("focusin", (e) => {
+  for (const b of squares) b.tabIndex = b === e.target ? 0 : -1;
+});
+$("board").onkeydown = (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "Escape") {
+    selected = "";
+    renderSquares();
+    return;
+  }
+  const step = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const i = squares.indexOf(e.target),
+    x = (i % 8) + step[0],
+    y = Math.floor(i / 8) + step[1];
+  if (x >= 0 && x < 8 && y >= 0 && y < 8) squares[y * 8 + x].focus();
 };
 function renderSquares() {
   const cells = {};
