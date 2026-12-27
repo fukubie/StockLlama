@@ -463,6 +463,29 @@ const path = require("node:path");
     assert.deepEqual(await page.locator("#leaks li").allTextContents(), leaks);
     assert.equal(await page.locator("#leaksTitle").isVisible(), true);
     await scanA11y("room");
+    // axe skips the coordinates because a pseudo-element draws them, so check them here (#248).
+    for (const square of ["a1", "h1"]) {
+      const ratio = await page
+        .locator(`[data-square=${square}]`)
+        .evaluate((b) => {
+          const luminance = (rgb) =>
+            rgb
+              .match(/\d+/g)
+              .map((v) => v / 255)
+              .map((v) =>
+                v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+              )
+              .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+          const [low, high] = [
+            getComputedStyle(b, "::before").color,
+            getComputedStyle(b).backgroundColor,
+          ]
+            .map(luminance)
+            .sort((x, y) => x - y);
+          return (high + 0.05) / (low + 0.05);
+        });
+      assert(ratio >= 4.5, `${square} coordinate contrast is ${ratio}`);
+    }
     // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
     const ringAfterTab = async (from) => {
       await page.locator(from).focus();
