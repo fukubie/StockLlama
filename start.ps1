@@ -9,7 +9,7 @@ try {
     if ($running.ready) { Start-Process $appUrl -WindowStyle Hidden; exit 0 }
 } catch { }
 $binary = Get-Item -LiteralPath 'bin\stockllama.exe' -ErrorAction SilentlyContinue
-$sourceFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.go') + @(Get-Item 'go.mod','go.sum','ui\index.html','ui\app.js')
+$sourceFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.go') + @(Get-Item 'go.mod','go.sum') + @(Get-ChildItem -LiteralPath 'ui' -File -Recurse)
 $needsBuild = !$binary -or @($sourceFiles | Where-Object { $_.LastWriteTimeUtc -gt $binary.LastWriteTimeUtc }).Count -gt 0
 if ($needsBuild) {
     $goCommand = Get-Command go -ErrorAction SilentlyContinue
