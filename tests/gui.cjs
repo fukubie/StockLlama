@@ -26,9 +26,13 @@ const path = require("node:path");
     page.on("pageerror", (e) => errors.push(e.message));
     // Chrome reports every CSP violation (such as a blocked inline style) as a console message.
     const cspViolations = [];
+    const patternErrors = [];
     page.on("console", (m) => {
       if (m.text().includes("Content Security Policy"))
         cspViolations.push(m.text());
+      // Chrome ignores a pattern attribute that is not valid with the regex v flag (#412).
+      if (m.text().includes("Pattern attribute value"))
+        patternErrors.push(m.text());
     });
     // An automated accessibility guard (#284). The CSP blocks addScriptTag, so the axe source runs
     // through page.evaluate, and a serious or critical violation fails the suite.
@@ -103,6 +107,20 @@ const path = require("node:path");
         await page.locator(id).evaluate((e) => e.form?.id),
         "learnForm",
       );
+    for (const id of ["#username", "#otherUsername"])
+      assert.deepEqual(
+        await page.locator(id).evaluate((e) => {
+          const valid = ["bad name!", "Good_na-me"].map((name) => {
+            e.value = name;
+            return e.checkValidity();
+          });
+          e.value = "";
+          return valid;
+        }),
+        [false, true],
+        `${id}: "bad name!" is refused and "Good_na-me" is accepted`,
+      );
+    assert.deepEqual(patternErrors, []);
     // Skip link and landmarks: the first Tab reaches the skip link, Enter moves focus to main (#246).
     const skip = page.locator(".skip-link");
     assert.equal(
@@ -380,6 +398,25 @@ const path = require("node:path");
     assert.equal(await page.locator("#site").inputValue(), "chesscom");
     await page.locator("#site").selectOption("lichess");
     await page.locator("#username").fill("PracticePartner");
+    const checkPreviewError = async (message) => {
+      await page.locator("#toast.error", { hasText: message }).waitFor();
+      assert.equal(await page.locator("#progress").isHidden(), true);
+      assert.equal(await page.locator("#homeStatus").textContent(), "");
+    };
+    await page.route(
+      "**/api/preview",
+      (route) => route.fulfill({ status: 503, json: { error: "Fetch failed" } }),
+      { times: 1 },
+    );
+    await page.locator("#learnButton").click();
+    await checkPreviewError("Fetch failed");
+    await page.locator("#importFile").setInputFiles({
+      name: "large.pgn",
+      mimeType: "application/x-chess-pgn",
+      buffer: Buffer.alloc(12 * 1024 * 1024 + 1),
+    });
+    await page.locator("#importButton").click();
+    await checkPreviewError("Choose a file smaller than 12 MB");
     await page.locator("#learnButton").click();
     await page.locator("#samplePanel").waitFor({ state: "visible" });
     // The limit defaults to the recommendation and allows every available game, up to 50.
@@ -925,29 +962,109 @@ const path = require("node:path");
     await page.locator("[data-square=d4]").click();
     await moved(page);
     assert.deepEqual(plays, [{ move: "d2d4" }]);
-    // A drag works from Black's side and promotes to the chosen piece. The position is mocked.
-    await page.route("**/api/play", async (route) => {
-      const r = await route.fetch({ postData: { reset: true } });
-      return route.fulfill({
-        response: r,
-        json: {
-          ...(await r.json()),
-          fen: "4k3/8/8/8/8/8/p7/4K3 b - - 0 1",
-          human: "black",
-          turn: "black",
-          legal: ["a2a1q", "a2a1r", "a2a1b", "a2a1n"],
-        },
+    // A promotion asks for the piece, from both sides and in both modes (#256). The position is mocked.
+    const promotionDialog = page.locator("#promotionDialog");
+    const promotionPiece = (name) =>
+      promotionDialog.getByRole("button", { name: `Promote to ${name}` });
+    const idle = () =>
+      page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    const mockPromotion = (path, postData, human) =>
+      page.route(path, async (route) => {
+        const r = await route.fetch({ postData });
+        const [fen, move] =
+          human === "black"
+            ? ["4k3/8/8/8/8/8/p7/4K3 b - - 0 1", "a2a1"]
+            : ["4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8"];
+        return route.fulfill({
+          response: r,
+          json: {
+            ...(await r.json()),
+            fen,
+            human,
+            turn: human,
+            legal: ["q", "r", "b", "n"].map((piece) => move + piece),
+          },
+        });
       });
-    });
+    const assertCancelled = async (focus) => {
+      await promotionDialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        () => !document.querySelector("#board .selected"),
+      );
+      assert.equal(await focused(), focus);
+      assert.equal(await copy.count(), 0);
+      assert.deepEqual(plays, []);
+    };
+    await mockPromotion("**/api/play", { reset: true }, "black");
     await page.locator("#newGame").click();
     await page.locator("[data-square=a2].black").waitFor();
-    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
-    await page.locator("#promotion").selectOption("n");
+    await idle();
     plays.length = 0;
+    // Escape puts a dragged pawn back.
     await drag("a2", "a1");
-    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await promotionDialog.waitFor();
+    assert(
+      await promotionPiece("queen").evaluate(
+        (b) => b === document.activeElement,
+      ),
+    );
+    await scanA11y("promotion dialog");
+    await page.keyboard.press("Escape");
+    await assertCancelled("a2");
+    await named("a2, black pawn", "a1, empty");
+    await drag("a2", "a1");
+    await Promise.all([
+      page.waitForRequest("**/api/play"),
+      promotionPiece("knight").click(),
+    ]);
+    await idle();
     assert.deepEqual(plays, [{ move: "a2a1n" }]);
-    await page.locator("#promotion").selectOption("q");
+    // The next Escape does not reuse that choice.
+    plays.length = 0;
+    await page.locator("[data-square=a2]").click();
+    await page.locator("[data-square=a1]").click();
+    await promotionDialog.waitFor();
+    await page.keyboard.press("Escape");
+    await assertCancelled("a1");
+    // The close button cancels too, for touch screens without an Escape key.
+    await drag("a2", "a1");
+    await promotionDialog.getByRole("button", { name: "Cancel" }).click();
+    await assertCancelled("a2");
+    // A choice made for an earlier position is not sent.
+    await drag("a2", "a1");
+    await page.evaluate(() => {
+      boardData = { ...boardData };
+    });
+    await promotionPiece("queen").click();
+    await assertCancelled("a2");
+    // White promotes with the keyboard alone.
+    await page.unroute("**/api/play");
+    await mockPromotion("**/api/play", { reset: true }, "white");
+    await page.locator("#color").selectOption("white");
+    await page.locator("#newGame").click();
+    await page.locator("[data-square=a7].white").waitFor();
+    await idle();
+    plays.length = 0;
+    await page.locator("[data-square=a7]").focus();
+    await press("Enter", "ArrowUp", "Enter");
+    await promotionDialog.waitFor();
+    await press("Escape");
+    await assertCancelled("a8");
+    await press("ArrowDown", "Enter", "ArrowUp", "Enter");
+    await promotionDialog.waitFor();
+    await Promise.all([
+      page.waitForRequest("**/api/play"),
+      press("Tab", "Enter"),
+    ]);
+    await idle();
+    assert.deepEqual(plays, [{ move: "a7a8r" }]);
+    assert.equal(await focused(), "a8");
+    // A typed move names its piece, so it is sent as it is.
+    plays.length = 0;
+    await page.locator("#move").fill("a8=N");
+    await page.locator("#moveButton").click();
+    await idle();
+    assert.deepEqual(plays, [{ move: "a8=N" }]);
     await page.unroute("**/api/play");
     await newGame(page);
     // Each coach reply is kept with the position it is about, also when it arrives late (#274).
@@ -1141,6 +1258,165 @@ const path = require("node:path");
     await moved(phone);
     assert.deepEqual(touchPlays, [{ move: "d2d4" }]);
     await touchContext.close();
+    // The move list follows the game, and an earlier position is read-only (#261).
+    const listed = page.locator("#moveList button");
+    const current = page.locator("#moveList [aria-current=true]");
+    const history = () => page.evaluate(() => boardData.history);
+    const boardPlacement = () =>
+      page.evaluate(() =>
+        [...Array(8).keys()]
+          .map((y) =>
+            [..."abcdefgh"]
+              .map((file) => {
+                const [, color, piece] =
+                  document
+                    .querySelector(`[data-square=${file}${8 - y}]`)
+                    .ariaLabel.match(/, (white|black) (\w+)/) || [];
+                const letter = piece && (piece === "knight" ? "n" : piece[0]);
+                return color === "white" ? letter.toUpperCase() : letter || 1;
+              })
+              .join("")
+              .replace(/1+/g, (empty) => empty.length),
+          )
+          .join("/"),
+      );
+    const assertList = async () => {
+      const played = await history();
+      assert.deepEqual(
+        await listed.allTextContents(),
+        played.map((m) => m.san),
+      );
+      assert.equal(
+        await page.locator("#moveList li").count(),
+        Math.ceil(played.length / 2),
+      );
+      assert.equal(await current.count(), 1);
+      assert.equal(await current.textContent(), played.at(-1).san);
+      assert.equal(await listed.last().getAttribute("aria-current"), "true");
+    };
+    const playText = async (move) => {
+      const before = (await history()).length;
+      await page.locator("#move").fill(move);
+      await page.locator("#moveButton").click();
+      await page.waitForFunction(
+        (n) =>
+          boardData.history.length === n + 2 &&
+          !document.body.hasAttribute("aria-busy"),
+        before,
+      );
+    };
+    // The phone above played in the same game on the server.
+    await newGame(page);
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await playText("e4");
+    await assertList();
+    await playText("a3");
+    await assertList();
+    await scanA11y("move list");
+    const game = await history();
+    const said = await announced();
+    plays.length = 0;
+    // The keyboard opens the first position; every way to move is then blocked.
+    await listed.first().focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await current.textContent(), "e4");
+    assert.equal(
+      await page.evaluate(() => document.activeElement.textContent),
+      "e4",
+    );
+    assert.equal(await boardPlacement(), game[0].fen.split(" ")[0]);
+    assert.deepEqual(await lastSquares(), ["e2", "e4"]);
+    assert.match(
+      await page.locator("#viewNote").textContent(),
+      /^Viewing an earlier position/,
+    );
+    const legal = await page.evaluate(() =>
+      boardData.legal.find((m) => m === "d2d4" || m === "h2h3"),
+    );
+    const [from, to] = [legal.slice(0, 2), legal.slice(2, 4)];
+    await page.locator(`[data-square=${from}]`).click();
+    assert.equal(await selectedSquares.count(), 0);
+    await page.locator(`[data-square=${to}]`).click();
+    await drag(from, to);
+    await page.locator(`[data-square=${from}]`).focus();
+    await press("Enter");
+    assert.equal(await selectedSquares.count(), 0);
+    await page.locator("#move").fill(legal);
+    await page.locator("#move").press("Enter");
+    await page.locator("#moveButton").click();
+    assert.match(await page.locator("#toast").textContent(), /last move/);
+    assert.equal(await page.locator("body[aria-busy]").count(), 0);
+    assert.deepEqual(plays, []);
+    assert.equal(await boardPlacement(), game[0].fen.split(" ")[0]);
+    // The last move brings the game back, without announcing it again.
+    await listed.last().click();
+    assert.equal(await boardPlacement(), game.at(-1).fen.split(" ")[0]);
+    assert.equal(await page.locator("#viewNote").textContent(), "");
+    assert.equal(await announced(), said);
+    await drag(from, to);
+    await page.waitForFunction(
+      (n) =>
+        boardData.history.length > n &&
+        !document.body.hasAttribute("aria-busy"),
+      game.length,
+    );
+    assert.deepEqual(plays, [{ move: legal }]);
+    await assertList();
+    // Practice hides the list, and coming back shows the latest position.
+    await listed.first().click();
+    await page.locator("#drillTab").click();
+    await page.waitForFunction(
+      () => !boardData.history && !document.body.hasAttribute("aria-busy"),
+    );
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await page.locator("#playTab").click();
+    await page.waitForFunction(
+      () => boardData.history && !document.body.hasAttribute("aria-busy"),
+    );
+    await assertList();
+    assert.equal(
+      await boardPlacement(),
+      (await history()).at(-1).fen.split(" ")[0],
+    );
+    // A new game resets the view too.
+    await listed.first().click();
+    await newGame(page);
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await named("e2, white pawn", "e4, empty");
+    // An earlier check marks that position's king and not the latest one. The game is mocked.
+    await page.route("**/api/play", async (route) => {
+      const r = await route.fetch({ postData: { reset: true } });
+      const fens = [
+        "rnbqkbnr/ppppp1pp/8/5p2/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "rnbqkbnr/ppppp1pp/8/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+        "rnbqkbnr/ppppp2p/6p1/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 0 3",
+      ];
+      return route.fulfill({
+        response: r,
+        json: {
+          ...(await r.json()),
+          fen: fens[2],
+          last_move: "g7g6",
+          history: [
+            { san: "e4", uci: "e2e4", fen: fens[0] },
+            { san: "f5", uci: "f7f5", fen: fens[0] },
+            { san: "Qh5+", uci: "d1h5", fen: fens[1] },
+            { san: "g6", uci: "g7g6", fen: fens[2] },
+          ],
+        },
+      });
+    });
+    await page.locator("#newGame").click();
+    await listed.nth(3).waitFor();
+    assert.equal(await checked.count(), 0);
+    await listed.nth(2).click();
+    assert.equal(await checked.getAttribute("data-square"), "e8");
+    assert.deepEqual(await lastSquares(), ["d1", "h5"]);
+    await listed.nth(3).click();
+    assert.equal(await checked.count(), 0);
+    await page.unroute("**/api/play");
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await newGame(page);
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
       [
@@ -1202,14 +1478,36 @@ const path = require("node:path");
     assert.deepEqual(await pressed(), ["true", "false"]);
     await page.locator("#drillTab").click();
     assert.deepEqual(await pressed(), ["false", "true"]);
-    await page.waitForFunction(() =>
-      /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
-        document.querySelector("#drillCount").textContent,
-      ),
+    // Practice was opened before, so the text alone does not show that the new reply has arrived.
+    await page.waitForFunction(
+      () =>
+        /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
+          document.querySelector("#drillCount").textContent,
+        ) && !document.body.hasAttribute("aria-busy"),
     );
     // Practice says nothing about the game and leaves the status live (#259).
     assert.equal(await announced(), "");
     assert.equal(await statusLive(), "polite");
+    // Practice asks for the promotion piece as well (#256).
+    const openFirstDrill = async () => {
+      await page.evaluate(() => {
+        boardData.next = 0;
+      });
+      await page.locator("#nextDrill").click();
+      await idle();
+    };
+    await mockPromotion("**/api/drill", { index: 0 }, "white");
+    await openFirstDrill();
+    await page.locator("[data-square=a7].white").click();
+    await page.locator("[data-square=a8]").click();
+    const [drillRequest] = await Promise.all([
+      page.waitForRequest("**/api/drill"),
+      promotionPiece("bishop").click(),
+    ]);
+    assert.deepEqual(drillRequest.postDataJSON(), { index: 0, move: "a7a8b" });
+    await idle();
+    await page.unroute("**/api/drill");
+    await openFirstDrill();
     await page.locator("#reveal").click();
     await page.waitForFunction(() =>
       document
@@ -1400,7 +1698,7 @@ const path = require("node:path");
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

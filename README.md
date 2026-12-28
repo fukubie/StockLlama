@@ -78,6 +78,7 @@ Use the synthetic [demo game](examples/demo.pgn) with the name PracticePartner
 Games come from the public [Chess.com](https://www.chess.com/news/view/published-data-api) and [Lichess](https://lichess.org/api) APIs without logging in, so only public games are fetched
 Sync all games stores every standard game of the selected account in `data/games/<site>/<username>.pgn`
 Later syncs add only new games
+A very long Lichess history can take more than one sync and the status says when to sync again
 Download games saves that file as PGN
 Stored games stay on this device and are never uploaded
 

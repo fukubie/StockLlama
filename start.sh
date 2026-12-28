@@ -55,7 +55,7 @@ open_browser() {
 needs_build() {
     [ -f "$binary" ] || return 0
     [ -n "$(find . -maxdepth 1 -name '*.go' -newer "$binary" -print -quit)" ] && return 0
-    [ -n "$(find go.mod go.sum ui/index.html ui/app.js -newer "$binary" -print -quit 2>/dev/null)" ] && return 0
+    [ -n "$(find go.mod go.sum ui -type f -newer "$binary" -print -quit 2>/dev/null)" ] && return 0
     return 1
 }
 
