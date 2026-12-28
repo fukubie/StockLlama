@@ -617,6 +617,70 @@ const path = require("node:path");
       state.profile.username = name;
       openRoom();
     }, shortName);
+    // On desktop the room fills the window: a large square board that keeps its size as moves are
+    // added, and only the panel and the move list scroll (#268).
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const layoutWith = (plies) =>
+      page.evaluate((plies) => {
+        const $ = (sel) => document.querySelector(sel);
+        const { fen, history } = boardData;
+        const leaks = [...$("#leaks").children];
+        boardData.history = Array(plies).fill({ san: "Nf3", uci: "g1f3", fen });
+        drawBoard();
+        // The coach's hint stays in view under the notes and leaks, before the panel is scrolled.
+        const hint = document.createRange();
+        hint.selectNodeContents($("#coachText"));
+        const hintBox = hint.getBoundingClientRect();
+        const coachBox = $("#coachPanel").getBoundingClientRect();
+        const stackBox = $(".stack").getBoundingClientRect();
+        const hintVisible =
+          hintBox.height > 0 &&
+          hintBox.top >= Math.max(coachBox.top, stackBox.top) &&
+          hintBox.bottom <= Math.min(coachBox.bottom, stackBox.bottom);
+        // The first move also shows the note about an earlier position.
+        $("#moveList button")?.click();
+        for (let i = 0; i < 60; i++) $("#leaks").append(leaks[0].cloneNode(true));
+        const box = (sel) => $(sel).getBoundingClientRect();
+        const scrolls = (e) => e.scrollHeight > e.clientHeight;
+        const root = document.documentElement;
+        const result = {
+          board: [box("#board").width, box("#board").height],
+          hintVisible,
+          panelWidth: box(".stack").width,
+          panelScrolls: scrolls($(".stack")),
+          listHeight: box("#moveList").height,
+          listScrolls: scrolls($("#moveList")),
+          listClear:
+            box("#moves").left >= box("#board").right &&
+            box("#moves").bottom <= box(".stack").top,
+          pageScrolls: scrolls(root) || root.scrollWidth > innerWidth,
+        };
+        $("#leaks").replaceChildren(...leaks);
+        boardData.history = history;
+        drawBoard();
+        return result;
+      }, plies);
+    await page.waitForFunction(() =>
+      document.querySelector("#coachText").textContent.startsWith("Play "),
+    );
+    const empty = await layoutWith(0);
+    const [boardWidth, boardHeight] = empty.board;
+    assert(boardWidth >= 700, `the board is ${boardWidth}px wide`);
+    assert(Math.abs(boardWidth - boardHeight) < 1, "the board is square");
+    for (const plies of [0, 2, 124]) {
+      const layout = await layoutWith(plies);
+      const where = `with ${plies} plies`;
+      assert.deepEqual(layout.board, empty.board, `board size ${where}`);
+      assert(layout.panelWidth >= 320, `panel width ${where}`);
+      assert.equal(layout.panelScrolls, true, `the panel scrolls ${where}`);
+      assert.equal(layout.pageScrolls, false, `no page scroll ${where}`);
+      assert.equal(layout.hintVisible, true, `the hint is in view ${where}`);
+      if (!plies) continue;
+      assert(layout.listHeight >= 100, `the list is usable ${where}`);
+      assert.equal(layout.listScrolls, plies > 100, `list scroll ${where}`);
+      assert.equal(layout.listClear, true, `the list has its own room ${where}`);
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
     // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
     const ringAfterTab = async (from) => {
       await page.locator(from).focus();
