@@ -26,9 +26,13 @@ const path = require("node:path");
     page.on("pageerror", (e) => errors.push(e.message));
     // Chrome reports every CSP violation (such as a blocked inline style) as a console message.
     const cspViolations = [];
+    const patternErrors = [];
     page.on("console", (m) => {
       if (m.text().includes("Content Security Policy"))
         cspViolations.push(m.text());
+      // Chrome ignores a pattern attribute that is not valid with the regex v flag (#412).
+      if (m.text().includes("Pattern attribute value"))
+        patternErrors.push(m.text());
     });
     // An automated accessibility guard (#284). The CSP blocks addScriptTag, so the axe source runs
     // through page.evaluate, and a serious or critical violation fails the suite.
@@ -103,6 +107,20 @@ const path = require("node:path");
         await page.locator(id).evaluate((e) => e.form?.id),
         "learnForm",
       );
+    for (const id of ["#username", "#otherUsername"])
+      assert.deepEqual(
+        await page.locator(id).evaluate((e) => {
+          const valid = ["bad name!", "Good_na-me"].map((name) => {
+            e.value = name;
+            return e.checkValidity();
+          });
+          e.value = "";
+          return valid;
+        }),
+        [false, true],
+        `${id}: "bad name!" is refused and "Good_na-me" is accepted`,
+      );
+    assert.deepEqual(patternErrors, []);
     // Skip link and landmarks: the first Tab reaches the skip link, Enter moves focus to main (#246).
     const skip = page.locator(".skip-link");
     assert.equal(
