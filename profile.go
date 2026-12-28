@@ -185,6 +185,13 @@ func gameAt(fen string) (*chess.Game, error) {
 
 var errRequest = errors.New("request failed")
 
+// errSyncUnfinished reports a sync that saved the games it received before the
+// download was cut off. The next sync continues from there.
+var errSyncUnfinished = errors.New("the sync is not finished")
+
+// maxBody is the most bytes getBody lets a caller read from one response.
+const maxBody = 32 << 20
+
 type statusError int
 
 func (e statusError) Error() string { return fmt.Sprintf("server returned %d", int(e)) }
@@ -224,7 +231,7 @@ func getBody(ctx context.Context, client *http.Client, url, accept string, retry
 	return struct {
 		io.Reader
 		io.Closer
-	}{io.LimitReader(res.Body, 32<<20), res.Body}, nil
+	}{io.LimitReader(res.Body, maxBody), res.Body}, nil
 }
 func getJSON(ctx context.Context, client *http.Client, url string, target any) error {
 	body, err := getBody(ctx, client, url, "application/json", true)
@@ -388,7 +395,8 @@ const lichessQuery = "perfType=ultraBullet,bullet,blitz,rapid,classical,correspo
 
 // syncLichess adds a player's Lichess games to their store: the whole history
 // the first time, then only games from the newest stored game on. Games at
-// that exact time come back again and addToStore drops them.
+// that exact time come back again and addToStore drops them. When the download
+// is cut off it stores the complete games and returns errSyncUnfinished.
 func syncLichess(ctx context.Context, client *http.Client, base, dir, username string) (added int, err error) {
 	if !usernameRE.MatchString(username) {
 		return 0, fmt.Errorf("valid username required")
@@ -409,20 +417,27 @@ func syncLichess(ctx context.Context, client *http.Client, base, dir, username s
 			newest = t
 		}
 	}
-	url := fmt.Sprintf("%s/api/games/user/%s?%s", strings.TrimRight(base, "/"), username, lichessQuery)
+	// Oldest first, so the games missing from a cut-off download are all newer
+	// than the stored ones and the next sync's since still covers them.
+	url := fmt.Sprintf("%s/api/games/user/%s?%s&sort=dateAsc", strings.TrimRight(base, "/"), username, lichessQuery)
 	if !newest.IsZero() {
 		url += fmt.Sprintf("&since=%d", newest.UnixMilli())
 	}
 	// Lichess streams about 20 games a second to anonymous clients, so 10
-	// minutes covers a first sync of roughly 12,000 games.
-	games, err := getLichessPGN(ctx, client, url, 10*time.Minute)
-	if err != nil {
-		return 0, err
+	// minutes covers roughly 12,000 games. A longer history takes several syncs.
+	games, cutOff := getLichessPGN(ctx, client, url, 10*time.Minute)
+	if cutOff != nil && (len(games) == 0 || errors.Is(cutOff, context.Canceled)) {
+		return 0, cutOff
 	}
-	return addToStore(dir, "lichess", username, games)
+	added, err = addToStore(dir, "lichess", username, games)
+	if err == nil && cutOff != nil {
+		err = errSyncUnfinished
+	}
+	return added, err
 }
 
 // getLichessPGN fetches one Lichess PGN export within timeout and parses it.
+// When the download is cut off it returns the complete games with the error.
 func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout time.Duration) ([]rawGame, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -434,11 +449,26 @@ func getLichessPGN(ctx context.Context, client *http.Client, url string, timeout
 		return nil, lichessError(err)
 	}
 	defer body.Close()
-	text, err := io.ReadAll(body)
-	if err != nil {
-		return nil, fmt.Errorf("lichess request failed: %w", err)
+	data, err := io.ReadAll(body)
+	text := string(data)
+	if err == nil && len(text) == maxBody {
+		err = errors.New("the response is too large")
 	}
-	return parsePGN(string(text))
+	if err != nil {
+		err = fmt.Errorf("lichess request failed: %w", err)
+		// A shortened game can still be valid PGN, so a game counts as complete
+		// only when the next one has started.
+		end := strings.LastIndex(text, "\n[Event \"")
+		if end < 0 {
+			return nil, err
+		}
+		games, parseErr := parsePGN(text[:end])
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		return games, err
+	}
+	return parsePGN(text)
 }
 
 // readPGN parses a single PGN game. It drops comments before the first move,

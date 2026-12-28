@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1022,7 +1023,7 @@ func TestSyncLichess(t *testing.T) {
 	game := func(id, date, clock string) string {
 		return "[Event \"Synthetic\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[UTCDate \"" + date + "\"]\n[UTCTime \"" + clock + "\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0"
 	}
-	// Lichess sends newest first, so the newest game is not last in the store.
+	// The store can hold games in any order, so the newest is not always last.
 	export := game("Newest01", "2026.10.02", "08:30:15") + "\n\n" + game("Older001", "2026.10.01", "23:59:59") + "\n"
 	var path, query string
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1035,7 +1036,7 @@ func TestSyncLichess(t *testing.T) {
 	if e != nil || added != 2 {
 		t.Fatalf("first sync = %d, %v; want 2", added, e)
 	}
-	if path != "/api/games/user/Target_Name" || query != lichessQuery {
+	if path != "/api/games/user/Target_Name" || query != lichessQuery+"&sort=dateAsc" {
 		t.Fatalf("first sync path %q, query %q; want no since", path, query)
 	}
 	if !strings.Contains(query, "opening=true") {
@@ -1047,13 +1048,146 @@ func TestSyncLichess(t *testing.T) {
 		t.Fatalf("second sync = %d, %v; want 0", added, e)
 	}
 	since := time.Date(2026, 10, 2, 8, 30, 15, 0, time.UTC).UnixMilli()
-	if want := lichessQuery + fmt.Sprintf("&since=%d", since); query != want {
+	if want := lichessQuery + fmt.Sprintf("&sort=dateAsc&since=%d", since); query != want {
 		t.Fatalf("second sync query %q, want %q", query, want)
 	}
 	if !strings.Contains(query, "opening=true") {
 		t.Fatalf("second sync query %q, want opening=true", query)
 	}
 }
+
+// syncGame is a synthetic Lichess game whose moves stay valid when cut short.
+func syncGame(id, clock string) string {
+	return "[Event \"Synthetic\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"Alpha\"]\n[Black \"Beta\"]\n[UTCDate \"2026.10.01\"]\n[UTCTime \"" + clock + "\"]\n\n1. e4 e5 2. Nf3 Nc6 1-0\n\n\n"
+}
+
+func TestSyncLichessContinuesAfterCutOff(t *testing.T) {
+	// The cut falls between two games that started in the same second.
+	clocks := []string{"10:00:00", "11:00:00", "11:00:00", "12:00:00"}
+	ids := []string{"Game0001", "Game0002", "Game0003", "Game0004"}
+	requests := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+		var games []string
+		for i, clock := range clocks {
+			at, err := time.Parse("2006.01.02 15:04:05", "2026.10.01 "+clock)
+			if err != nil {
+				t.Error(err)
+			}
+			if at.UnixMilli() >= since {
+				games = append(games, syncGame(ids[i], clock))
+			}
+		}
+		if r.URL.Query().Get("sort") != "dateAsc" {
+			slices.Reverse(games)
+		}
+		text := strings.Join(games, "")
+		if requests > 1 {
+			fmt.Fprint(w, text)
+			return
+		}
+		// Stop in the third game, after moves that are a valid shorter game.
+		third := strings.Join(games[:2], "") + strings.TrimSuffix(games[2], " 2. Nf3 Nc6 1-0\n\n\n")
+		if _, err := parsePGN(third); err != nil {
+			t.Errorf("the cut-off text should parse: %v", err)
+		}
+		fmt.Fprint(w, third)
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	stored := func() (got []string) {
+		t.Helper()
+		games, err := loadStore(dir, "lichess", "target")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range games {
+			if !strings.HasSuffix(g.PGN, "Nc6 1-0") {
+				t.Errorf("stored an incomplete game: %q", g.PGN)
+			}
+			got = append(got, strings.TrimPrefix(gameID(g.PGN), "https://lichess.org/"))
+		}
+		return got
+	}
+	added, err := syncLichess(context.Background(), s.Client(), s.URL, dir, "target")
+	if !errors.Is(err, errSyncUnfinished) || added != 2 || !slices.Equal(stored(), ids[:2]) {
+		t.Fatalf("cut-off sync = %d, %v, stored %v; want the first 2 games and errSyncUnfinished", added, err, stored())
+	}
+	added, err = syncLichess(context.Background(), s.Client(), s.URL, dir, "target")
+	if err != nil || added != 2 || !slices.Equal(stored(), ids) {
+		t.Fatalf("next sync = %d, %v, stored %v; want the other 2 games", added, err, stored())
+	}
+}
+
+func TestSyncLichessCutOffInFirstGame(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, strings.TrimSuffix(syncGame("Game0001", "10:00:00"), " 1-0\n\n\n"))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	if _, err := syncLichess(context.Background(), s.Client(), s.URL, dir, "target"); err == nil || errors.Is(err, errSyncUnfinished) {
+		t.Fatalf("error = %v, want the failed request", err)
+	}
+	if games, _ := loadStore(dir, "lichess", "target"); len(games) != 0 {
+		t.Fatalf("stored %d games, want none", len(games))
+	}
+}
+
+func TestSyncLichessCancelledStoresNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, syncGame("Game0001", "10:00:00")+syncGame("Game0002", "11:00:00"))
+		w.(http.Flusher).Flush()
+		time.AfterFunc(50*time.Millisecond, cancel)
+		<-r.Context().Done()
+	}))
+	defer s.Close()
+	dir := t.TempDir()
+	if _, err := syncLichess(ctx, s.Client(), s.URL, dir, "target"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if games, _ := loadStore(dir, "lichess", "target"); len(games) != 0 {
+		t.Fatalf("a cancelled sync stored %d games", len(games))
+	}
+}
+
+func TestGetLichessPGNKeepsCompleteGames(t *testing.T) {
+	for name, tail := range map[string]func(w http.ResponseWriter, r *http.Request){
+		"deadline": func(w http.ResponseWriter, r *http.Request) {
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		},
+		"size cap": func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprint(w, strings.Repeat(" ", maxBody))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, syncGame("Game0001", "10:00:00")+syncGame("Game0002", "11:00:00"))
+				tail(w, r)
+			}))
+			defer s.Close()
+			timeout := time.Minute
+			if name == "deadline" {
+				timeout = 500 * time.Millisecond
+			}
+			games, err := getLichessPGN(context.Background(), s.Client(), s.URL, timeout)
+			if err == nil || len(games) != 1 || gameID(games[0].PGN) != "https://lichess.org/Game0001" {
+				t.Fatalf("got %d games, %v; want the first game and an error", len(games), err)
+			}
+			if name == "deadline" && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+			}
+		})
+	}
+}
+
 func TestSyncLichessOnlyGamesWithNoMoves(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "[Event \"Synthetic\"]\n[Site \"https://lichess.org/Unplayed\"]\n\n1-0\n\n\n")

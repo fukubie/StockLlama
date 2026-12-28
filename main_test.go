@@ -1765,6 +1765,30 @@ func TestSyncEndpoint(t *testing.T) {
 	}
 }
 
+func TestSyncEndpointReportsUnfinishedSync(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, syncGame("Synced01", "10:00:00")+syncGame("Synced02", "11:00:00")[:120])
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer server.Close()
+	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(server.URL, "http://")
+		return http.DefaultTransport.RoundTrip(r)
+	}))
+	a := newApp(t.TempDir())
+	if code, body := request(t, a, "POST", "/api/sync", map[string]string{"site": "lichess", "username": "target"}); code != 200 {
+		t.Fatal(code, string(body))
+	}
+	waitJob(t, a)
+	a.mu.Lock()
+	j := a.job
+	a.mu.Unlock()
+	if want := "Added 1 games (1 stored) but the sync is not finished, so sync again to continue"; j.Busy || j.Error != "" || j.Message != want {
+		t.Fatalf("job after a cut-off sync = %+v, want message %q", j, want)
+	}
+}
+
 func TestSyncEndpointRejectsBadInput(t *testing.T) {
 	useTransport(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected request to %s", r.URL)

@@ -123,7 +123,8 @@ func (a *app) handleSync(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	err := a.begin("Syncing games…", func(ctx context.Context) error {
 		added, err := syncSite(ctx, apiClient, base, a.dir, in.Username)
-		if err != nil {
+		unfinished := errors.Is(err, errSyncUnfinished)
+		if err != nil && !unfinished {
 			return err
 		}
 		stored, err := loadStore(a.dir, in.Site, in.Username)
@@ -132,6 +133,9 @@ func (a *app) handleSync(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		a.job.result = fmt.Sprintf("Added %d games (%d stored)", added, len(stored))
+		if unfinished {
+			a.job.result += " but the sync is not finished, so sync again to continue"
+		}
 		a.mu.Unlock()
 		return nil
 	})
