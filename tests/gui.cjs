@@ -1042,6 +1042,165 @@ const path = require("node:path");
     await moved(phone);
     assert.deepEqual(touchPlays, [{ move: "d2d4" }]);
     await touchContext.close();
+    // The move list follows the game, and an earlier position is read-only (#261).
+    const listed = page.locator("#moveList button");
+    const current = page.locator("#moveList [aria-current=true]");
+    const history = () => page.evaluate(() => boardData.history);
+    const boardPlacement = () =>
+      page.evaluate(() =>
+        [...Array(8).keys()]
+          .map((y) =>
+            [..."abcdefgh"]
+              .map((file) => {
+                const [, color, piece] =
+                  document
+                    .querySelector(`[data-square=${file}${8 - y}]`)
+                    .ariaLabel.match(/, (white|black) (\w+)/) || [];
+                const letter = piece && (piece === "knight" ? "n" : piece[0]);
+                return color === "white" ? letter.toUpperCase() : letter || 1;
+              })
+              .join("")
+              .replace(/1+/g, (empty) => empty.length),
+          )
+          .join("/"),
+      );
+    const assertList = async () => {
+      const played = await history();
+      assert.deepEqual(
+        await listed.allTextContents(),
+        played.map((m) => m.san),
+      );
+      assert.equal(
+        await page.locator("#moveList li").count(),
+        Math.ceil(played.length / 2),
+      );
+      assert.equal(await current.count(), 1);
+      assert.equal(await current.textContent(), played.at(-1).san);
+      assert.equal(await listed.last().getAttribute("aria-current"), "true");
+    };
+    const playText = async (move) => {
+      const before = (await history()).length;
+      await page.locator("#move").fill(move);
+      await page.locator("#moveButton").click();
+      await page.waitForFunction(
+        (n) =>
+          boardData.history.length === n + 2 &&
+          !document.body.hasAttribute("aria-busy"),
+        before,
+      );
+    };
+    // The phone above played in the same game on the server.
+    await newGame(page);
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await playText("e4");
+    await assertList();
+    await playText("a3");
+    await assertList();
+    await scanA11y("move list");
+    const game = await history();
+    const said = await announced();
+    plays.length = 0;
+    // The keyboard opens the first position; every way to move is then blocked.
+    await listed.first().focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await current.textContent(), "e4");
+    assert.equal(
+      await page.evaluate(() => document.activeElement.textContent),
+      "e4",
+    );
+    assert.equal(await boardPlacement(), game[0].fen.split(" ")[0]);
+    assert.deepEqual(await lastSquares(), ["e2", "e4"]);
+    assert.match(
+      await page.locator("#viewNote").textContent(),
+      /^Viewing an earlier position/,
+    );
+    const legal = await page.evaluate(() =>
+      boardData.legal.find((m) => m === "d2d4" || m === "h2h3"),
+    );
+    const [from, to] = [legal.slice(0, 2), legal.slice(2, 4)];
+    await page.locator(`[data-square=${from}]`).click();
+    assert.equal(await selectedSquares.count(), 0);
+    await page.locator(`[data-square=${to}]`).click();
+    await drag(from, to);
+    await page.locator(`[data-square=${from}]`).focus();
+    await press("Enter");
+    assert.equal(await selectedSquares.count(), 0);
+    await page.locator("#move").fill(legal);
+    await page.locator("#move").press("Enter");
+    await page.locator("#moveButton").click();
+    assert.match(await page.locator("#toast").textContent(), /last move/);
+    assert.equal(await page.locator("body[aria-busy]").count(), 0);
+    assert.deepEqual(plays, []);
+    assert.equal(await boardPlacement(), game[0].fen.split(" ")[0]);
+    // The last move brings the game back, without announcing it again.
+    await listed.last().click();
+    assert.equal(await boardPlacement(), game.at(-1).fen.split(" ")[0]);
+    assert.equal(await page.locator("#viewNote").textContent(), "");
+    assert.equal(await announced(), said);
+    await drag(from, to);
+    await page.waitForFunction(
+      (n) =>
+        boardData.history.length > n &&
+        !document.body.hasAttribute("aria-busy"),
+      game.length,
+    );
+    assert.deepEqual(plays, [{ move: legal }]);
+    await assertList();
+    // Practice hides the list, and coming back shows the latest position.
+    await listed.first().click();
+    await page.locator("#drillTab").click();
+    await page.waitForFunction(
+      () => !boardData.history && !document.body.hasAttribute("aria-busy"),
+    );
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await page.locator("#playTab").click();
+    await page.waitForFunction(
+      () => boardData.history && !document.body.hasAttribute("aria-busy"),
+    );
+    await assertList();
+    assert.equal(
+      await boardPlacement(),
+      (await history()).at(-1).fen.split(" ")[0],
+    );
+    // A new game resets the view too.
+    await listed.first().click();
+    await newGame(page);
+    assert.equal(await page.locator("#moves").isVisible(), false);
+    await named("e2, white pawn", "e4, empty");
+    // An earlier check marks that position's king and not the latest one. The game is mocked.
+    await page.route("**/api/play", async (route) => {
+      const r = await route.fetch({ postData: { reset: true } });
+      const fens = [
+        "rnbqkbnr/ppppp1pp/8/5p2/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "rnbqkbnr/ppppp1pp/8/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2",
+        "rnbqkbnr/ppppp2p/6p1/5p1Q/4P3/8/PPPP1PPP/RNB1KBNR w KQkq - 0 3",
+      ];
+      return route.fulfill({
+        response: r,
+        json: {
+          ...(await r.json()),
+          fen: fens[2],
+          last_move: "g7g6",
+          history: [
+            { san: "e4", uci: "e2e4", fen: fens[0] },
+            { san: "f5", uci: "f7f5", fen: fens[0] },
+            { san: "Qh5+", uci: "d1h5", fen: fens[1] },
+            { san: "g6", uci: "g7g6", fen: fens[2] },
+          ],
+        },
+      });
+    });
+    await page.locator("#newGame").click();
+    await listed.nth(3).waitFor();
+    assert.equal(await checked.count(), 0);
+    await listed.nth(2).click();
+    assert.equal(await checked.getAttribute("data-square"), "e8");
+    assert.deepEqual(await lastSquares(), ["d1", "h5"]);
+    await listed.nth(3).click();
+    assert.equal(await checked.count(), 0);
+    await page.unroute("**/api/play");
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await newGame(page);
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
       [
@@ -1301,7 +1460,7 @@ const path = require("node:path");
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

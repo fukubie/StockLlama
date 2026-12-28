@@ -29,6 +29,7 @@ const clean = (text) =>
 let state,
   profile,
   boardData,
+  shown, // what the board draws: boardData, or an earlier position without legal moves
   mode = "play",
   drillIndex = 0,
   selected = "",
@@ -341,7 +342,7 @@ function setModeUI() {
   $("drillControls").hidden = mode !== "drill";
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
   $("color").value = boardData.human || "white";
-  selected = "";
+  viewPly();
 }
 // The last move pair in words, or a single ply when the opponent opened or did not reply.
 function moveSentence() {
@@ -367,9 +368,49 @@ function moveSentence() {
   if (said.length && outcome !== "*") said.push(`Game finished ${outcome}.`);
   return said.join(" ");
 }
-function drawBoard(announcement = "") {
+// Drills are single positions without a history.
+const playedMoves = () =>
+  (mode === "play" && boardData.history) || [];
+function drawMoves() {
+  const rows = [];
+  playedMoves().forEach(({ san }, ply) => {
+    // Every game starts from the usual position, so White has the even plies.
+    if (ply % 2 === 0) rows.push(document.createElement("li"));
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "quiet";
+    b.textContent = san;
+    b.onclick = () => viewPly(ply);
+    rows.at(-1).append(b);
+  });
+  $("moveList").replaceChildren(...rows);
+}
+// Puts the position after a ply on the board. Only the latest one, the default, can be played.
+function viewPly(ply = playedMoves().length - 1) {
+  const history = playedMoves(),
+    latest = ply === history.length - 1;
+  if (latest) shown = boardData;
+  else {
+    const { fen, uci, san } = history[ply];
+    shown = { fen, last_move: uci, inCheck: /[+#]$/.test(san) };
+  }
   selected = "";
   renderSquares();
+  $("moves").hidden = !history.length;
+  $("viewNote").textContent = latest
+    ? ""
+    : "Viewing an earlier position. Choose the last move to play on. The coach follows the latest position.";
+  $("moveList")
+    .querySelectorAll("button")
+    .forEach((b, i) => {
+      if (i === ply) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    });
+}
+function drawBoard(announcement = "") {
+  drawMoves();
+  viewPly();
+  $("moveList").scrollTop = $("moveList").scrollHeight;
   // The sentence covers the status text, so only one of the two is read out.
   $("workStatus").ariaLive = announcement ? "off" : "polite";
   $("moveStatus").textContent = announcement;
@@ -444,9 +485,9 @@ $("board").onkeydown = (e) => {
   if (x >= 0 && x < 8 && y >= 0 && y < 8) squares[y * 8 + x].focus();
 };
 function renderSquares() {
-  const cells = {};
-  boardData.fen
-    .split(" ")[0]
+  const cells = {},
+    [placement, turn] = shown.fen.split(" ");
+  placement
     .split("/")
     .forEach((row, y) => {
       let x = 0;
@@ -459,7 +500,11 @@ function renderSquares() {
       }
     });
   const flip = mode === "play" && boardData.human === "black",
-    last = boardData.last_move || "";
+    last = shown.last_move || "",
+    king = turn === "w" ? "K" : "k",
+    check = shown.inCheck
+      ? Object.keys(cells).find((sq) => cells[sq] === king)
+      : shown.check;
   for (let y = 0; y < 8; y++)
     for (let x = 0; x < 8; x++) {
       const file = flip ? 7 - x : x,
@@ -473,7 +518,7 @@ function renderSquares() {
         (ch ? (ch === ch.toUpperCase() ? " white" : " black") : "");
       if (last && (sq === last.slice(0, 2) || sq === last.slice(2, 4)))
         cls += " last";
-      if (sq === boardData.check) cls += " check";
+      if (sq === check) cls += " check";
       let state = "";
       if (sq === selected) {
         cls += " selected";
@@ -481,7 +526,7 @@ function renderSquares() {
       }
       if (
         selected &&
-        (boardData.legal || []).some((m) => m.startsWith(selected + sq))
+        (shown.legal || []).some((m) => m.startsWith(selected + sq))
       ) {
         cls += " target";
         state = ", legal move";
@@ -513,7 +558,7 @@ function renderSquares() {
 }
 function clickSquare(sq) {
   if (busy) return;
-  const legal = boardData.legal || [];
+  const legal = shown.legal || [];
   if (selected) {
     const candidates = legal.filter((m) => m.startsWith(selected + sq));
     if (candidates.length) {
@@ -532,7 +577,7 @@ function clickSquare(sq) {
 let drag,
   dragged = false;
 const canMove = (prefix) =>
-  (boardData.legal || []).some((m) => m.startsWith(prefix));
+  (shown.legal || []).some((m) => m.startsWith(prefix));
 $("board").onpointerdown = (e) => {
   if (drag) return;
   dragged = false;
@@ -765,6 +810,10 @@ $("chatForm").onsubmit = (e) => {
 };
 $("moveForm").onsubmit = (e) => {
   e.preventDefault();
+  if (shown !== boardData) {
+    toast("Choose the last move in the list to play on");
+    return;
+  }
   if ($("move").value.trim()) action(() => sendMove($("move").value.trim()));
 };
 $("newGame").onclick = () =>
