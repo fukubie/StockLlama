@@ -36,6 +36,7 @@ let state,
   sampleUser = "",
   sampleSite,
   hintVersion = 0,
+  replies = [], // coach text of the current game, indexed by history length
   toastTimer;
 const pieceNames = {
   k: "king",
@@ -337,6 +338,7 @@ function setModeUI() {
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
   $("color").value = boardData.human || "white";
   selected = "";
+  replies = [];
 }
 // The last move pair in words, or a single ply when the opponent opened or did not reply.
 function moveSentence() {
@@ -364,6 +366,8 @@ function moveSentence() {
 }
 function drawBoard(announcement = "") {
   selected = "";
+  // After an undo, drop the replies to moves that were taken back.
+  replies.splice((boardData.history?.length ?? 0) + 1);
   renderSquares();
   // The sentence covers the status text, so only one of the two is read out.
   $("workStatus").ariaLive = announcement ? "off" : "polite";
@@ -387,12 +391,27 @@ function drawBoard(announcement = "") {
   }
   updateHint();
 }
-async function updateHint() {
+// Call before asking the coach. The returned function stores the answer with the position it is about,
+// unless that position has since left the game.
+function replyKeeper() {
+  if (mode !== "play" || !boardData.history) return () => {};
+  const game = replies,
+    ply = boardData.history.length,
+    fenAt = () => boardData.history[ply - 1]?.fen,
+    fen = fenAt();
+  return (text) => {
+    if (game === replies && boardData.history.length >= ply && fenAt() === fen)
+      replies[ply] = text;
+  };
+}
+async function updateHint(store = true) {
   if ($("coachPanel").classList.contains("closed")) return;
   const revision = ++hintVersion;
   $("coachText").textContent = "Finding a reply";
+  const keep = replyKeeper();
   try {
     const r = await api("hint", { mode, index: drillIndex });
+    if (store) keep(r.text);
     if (revision === hintVersion) $("coachText").textContent = r.text;
   } catch (e) {
     if (revision === hintVersion) $("coachText").textContent = clean(e.message);
@@ -668,7 +687,8 @@ function setCoachOpen(open) {
 $("toggleCoach").onclick = () => {
   const open = $("coachPanel").classList.contains("closed");
   setCoachOpen(open);
-  if (open) updateHint();
+  // While a move is being sent, the server can already be one position ahead of this board.
+  if (open) updateHint(!busy);
 };
 $("closeCoach").onclick = () => setCoachOpen(false);
 $("openSettings").onclick = () =>
@@ -753,7 +773,9 @@ $("chatForm").onsubmit = (e) => {
     const question = $("question").value.trim();
     if (question) chatMessage(question, true);
     $("question").value = "";
+    const keep = replyKeeper();
     const r = await api("coach", { mode, index: drillIndex, question });
+    keep(clean(r.text));
     chatMessage(r.text);
     hardware();
   });
@@ -765,6 +787,7 @@ $("moveForm").onsubmit = (e) => {
 $("newGame").onclick = () =>
   action(async () => {
     boardData = await api("play", { reset: true, color: $("color").value });
+    replies = [];
     drawBoard(moveSentence());
   });
 $("playTab").onclick = () =>

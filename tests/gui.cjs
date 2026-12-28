@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData, clickSquare, openRoom, state */
+/* global boardData:writable, api, clickSquare, drawBoard, openRoom, replies, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -949,6 +949,142 @@ const path = require("node:path");
     assert.deepEqual(plays, [{ move: "a2a1n" }]);
     await page.locator("#promotion").selectOption("q");
     await page.unroute("**/api/play");
+    await newGame(page);
+    // Each coach reply is kept with the position it is about, also when it arrives late (#274).
+    let hints = 0,
+      heldHints; // an array while replies are held back
+    await page.route("**/api/hint", async (route) => {
+      const text = `hint ${++hints}`;
+      if (heldHints) await new Promise((r) => heldHints.push(r));
+      await route.fulfill({ json: { text } });
+    });
+    const held = async (n) => {
+      while (heldHints.length < n) await page.waitForTimeout(20);
+      return heldHints;
+    };
+    const releaseHints = async () => {
+      for (const release of heldHints) release();
+      heldHints = undefined;
+      // A later round trip and a pause let the page handle the released replies.
+      await page.evaluate(() => api("state"));
+      await page.waitForTimeout(100);
+    };
+    const kept = () => page.evaluate(() => Object.entries(replies));
+    const waitKept = (ply, text) =>
+      page.waitForFunction(([ply, text]) => replies[ply] === text, [ply, text]);
+    const playLegal = async (index = 0) => {
+      const plies = await page.evaluate(() => boardData.history.length);
+      await page
+        .locator("#move")
+        .fill(await page.evaluate((i) => boardData.legal[i], index));
+      await page.locator("#moveButton").click();
+      await page.waitForFunction(
+        (n) =>
+          boardData.history.length === n + 2 &&
+          !document.body.hasAttribute("aria-busy"),
+        plies,
+      );
+    };
+    // The Undo button is not built yet, so this does what it will do.
+    const undo = () =>
+      page.evaluate(async () => {
+        boardData = await api("undo", {});
+        drawBoard();
+      });
+    await newGame(page);
+    await waitKept(0, "hint 1");
+    for (const n of [1, 2, 3]) {
+      await playLegal();
+      await waitKept(n * 2, `hint ${n + 1}`);
+    }
+    assert.deepEqual(await kept(), [
+      ["0", "hint 1"],
+      ["2", "hint 2"],
+      ["4", "hint 3"],
+      ["6", "hint 4"],
+    ]);
+    // A coach answer is kept with the same position.
+    await page.route("**/api/coach", (route) =>
+      route.fulfill({ json: { text: "coach answer" } }),
+    );
+    await page.locator("#coachButton").click();
+    await waitKept(6, "coach answer");
+    await page.unroute("**/api/coach");
+    // A new game clears the replies, and drops one still on its way from the old game.
+    heldHints = [];
+    await newGame(page);
+    assert.deepEqual(await kept(), []);
+    await newGame(page);
+    const [oldGame, thisGame] = await held(2);
+    heldHints = [oldGame];
+    await releaseHints();
+    assert.deepEqual(await kept(), []);
+    // A reply that arrives after the next move is kept with its own position.
+    heldHints = [thisGame];
+    await playLegal();
+    await held(2);
+    await releaseHints();
+    assert.deepEqual(await kept(), [
+      ["0", "hint 6"],
+      ["2", "hint 7"],
+    ]);
+    // After an undo and a different move, nothing from the abandoned line stays, stored or late.
+    await playLegal();
+    await waitKept(4, "hint 8");
+    heldHints = [];
+    await undo();
+    assert.deepEqual(await kept(), [
+      ["0", "hint 6"],
+      ["2", "hint 7"],
+    ]);
+    await playLegal();
+    await undo();
+    await playLegal(1);
+    // Held in order: the undo, the abandoned move, the second undo and the new move.
+    const [undone, abandoned, undoneAgain, newLine] = await held(4);
+    heldHints = [abandoned];
+    await releaseHints();
+    assert.deepEqual(await kept(), [
+      ["0", "hint 6"],
+      ["2", "hint 7"],
+    ]);
+    heldHints = [newLine];
+    await releaseHints();
+    await waitKept(4, "hint 12");
+    // Opening the coach while a move is being sent stores nothing for the old position.
+    let releasePlay;
+    const playHeld = new Promise((r) => (releasePlay = r));
+    await page.route("**/api/play", async (route) => {
+      await playHeld;
+      await route.continue();
+    });
+    await page.locator("#closeCoach").click();
+    await page
+      .locator("#move")
+      .fill(await page.evaluate(() => boardData.legal[0]));
+    await page.locator("#moveButton").click();
+    await page.locator("#toggleCoach").click();
+    await page.locator("#coachText", { hasText: "hint 13" }).waitFor();
+    assert.equal(await page.evaluate(() => replies[4]), "hint 12");
+    releasePlay();
+    await waitKept(6, "hint 14");
+    await page.unroute("**/api/play");
+    // Changing mode and loading a player clear them too, and drop replies still on their way.
+    heldHints = [undone, undoneAgain];
+    await page.locator("#drillTab").click();
+    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    assert.deepEqual(await kept(), []);
+    await held(3);
+    await releaseHints();
+    assert.deepEqual(await kept(), []); // a drill is not a game
+    await page.locator("#playTab").click();
+    await page.waitForFunction(() => replies[6]);
+    heldHints = [];
+    await page.evaluate(() => openRoom());
+    assert.deepEqual(await kept(), []);
+    await held(1);
+    await releaseHints();
+    await page.unroute("**/api/hint");
     await newGame(page);
     // A finger drags too, without scrolling the page, and a cancelled touch snaps back (#254).
     const touchContext = await browser.newContext({
