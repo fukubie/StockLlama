@@ -254,14 +254,19 @@ async function preview(file) {
   $("homeStatus").textContent = "Fetching recent games 0%";
   $("progress").hidden = false;
   $("progress").value = 0;
-  if (file) {
-    if (file.size > 12 * 1024 * 1024)
-      throw Error("Choose a file smaller than 12 MB");
-    input.filename = file.name;
-    input.content = await file.text();
+  let r;
+  try {
+    if (file) {
+      if (file.size > 12 * 1024 * 1024)
+        throw Error("Choose a file smaller than 12 MB");
+      input.filename = file.name;
+      input.content = await file.text();
+    }
+    r = await api("preview", input);
+  } finally {
+    $("progress").hidden = true;
+    $("homeStatus").textContent = "";
   }
-  const r = await api("preview", input);
-  $("progress").hidden = true;
   if (r.profile) {
     if (
       r.exists &&

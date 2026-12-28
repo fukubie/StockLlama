@@ -380,6 +380,25 @@ const path = require("node:path");
     assert.equal(await page.locator("#site").inputValue(), "chesscom");
     await page.locator("#site").selectOption("lichess");
     await page.locator("#username").fill("PracticePartner");
+    const checkPreviewError = async (message) => {
+      await page.locator("#toast.error", { hasText: message }).waitFor();
+      assert.equal(await page.locator("#progress").isHidden(), true);
+      assert.equal(await page.locator("#homeStatus").textContent(), "");
+    };
+    await page.route(
+      "**/api/preview",
+      (route) => route.fulfill({ status: 503, json: { error: "Fetch failed" } }),
+      { times: 1 },
+    );
+    await page.locator("#learnButton").click();
+    await checkPreviewError("Fetch failed");
+    await page.locator("#importFile").setInputFiles({
+      name: "large.pgn",
+      mimeType: "application/x-chess-pgn",
+      buffer: Buffer.alloc(12 * 1024 * 1024 + 1),
+    });
+    await page.locator("#importButton").click();
+    await checkPreviewError("Choose a file smaller than 12 MB");
     await page.locator("#learnButton").click();
     await page.locator("#samplePanel").waitFor({ state: "visible" });
     // The limit defaults to the recommendation and allows every available game, up to 50.
