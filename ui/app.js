@@ -512,16 +512,27 @@ function clickSquare(sq) {
   if (selected) {
     const candidates = legal.filter((m) => m.startsWith(selected + sq));
     if (candidates.length) {
-      const m =
-        candidates.find(
-          (m) => m.length === 4 || m[4] === $("promotion").value,
-        ) || candidates[0];
-      action(() => sendMove(m));
+      if (candidates.length > 1) pickPromotion(selected + sq);
+      else action(() => sendMove(candidates[0]));
       return;
     }
   }
   selected = legal.some((m) => m.startsWith(sq)) ? sq : "";
   renderSquares();
+}
+function pickPromotion(move) {
+  const dialog = $("promotionDialog"),
+    position = boardData;
+  dialog.returnValue = ""; // Escape would keep the last choice.
+  dialog.onclose = () => {
+    const piece = dialog.returnValue;
+    // A choice made for an earlier position is dropped.
+    if (piece && boardData === position)
+      return action(() => sendMove(move + piece));
+    selected = "";
+    renderSquares();
+  };
+  dialog.showModal();
 }
 // A press on a piece that can move becomes a drag after a few pixels; until then it is a click.
 let drag,

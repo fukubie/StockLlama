@@ -76,6 +76,7 @@ a{color:var(--accent)}
 dialog{border:1px solid var(--border);border-radius:14px;max-width:590px;width:calc(100% - 30px);padding:25px;max-height:90vh;overflow:auto;color:inherit;background:var(--surface-2)}
 dialog::backdrop{background:var(--backdrop);backdrop-filter:blur(3px)}
 dialog h2{margin-bottom:var(--space-1)}
+#promotionDialog{max-width:420px}
 .settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
 .settings-grid .wide{grid-column:1/-1}
 .hidden,[hidden]{display:none!important}

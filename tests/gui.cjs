@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData, clickSquare, openRoom, state */
+/* global boardData:writable, clickSquare, openRoom, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -925,29 +925,109 @@ const path = require("node:path");
     await page.locator("[data-square=d4]").click();
     await moved(page);
     assert.deepEqual(plays, [{ move: "d2d4" }]);
-    // A drag works from Black's side and promotes to the chosen piece. The position is mocked.
-    await page.route("**/api/play", async (route) => {
-      const r = await route.fetch({ postData: { reset: true } });
-      return route.fulfill({
-        response: r,
-        json: {
-          ...(await r.json()),
-          fen: "4k3/8/8/8/8/8/p7/4K3 b - - 0 1",
-          human: "black",
-          turn: "black",
-          legal: ["a2a1q", "a2a1r", "a2a1b", "a2a1n"],
-        },
+    // A promotion asks for the piece, from both sides and in both modes (#256). The position is mocked.
+    const promotionDialog = page.locator("#promotionDialog");
+    const promotionPiece = (name) =>
+      promotionDialog.getByRole("button", { name: `Promote to ${name}` });
+    const idle = () =>
+      page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    const mockPromotion = (path, postData, human) =>
+      page.route(path, async (route) => {
+        const r = await route.fetch({ postData });
+        const [fen, move] =
+          human === "black"
+            ? ["4k3/8/8/8/8/8/p7/4K3 b - - 0 1", "a2a1"]
+            : ["4k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8"];
+        return route.fulfill({
+          response: r,
+          json: {
+            ...(await r.json()),
+            fen,
+            human,
+            turn: human,
+            legal: ["q", "r", "b", "n"].map((piece) => move + piece),
+          },
+        });
       });
-    });
+    const assertCancelled = async (focus) => {
+      await promotionDialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(
+        () => !document.querySelector("#board .selected"),
+      );
+      assert.equal(await focused(), focus);
+      assert.equal(await copy.count(), 0);
+      assert.deepEqual(plays, []);
+    };
+    await mockPromotion("**/api/play", { reset: true }, "black");
     await page.locator("#newGame").click();
     await page.locator("[data-square=a2].black").waitFor();
-    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
-    await page.locator("#promotion").selectOption("n");
+    await idle();
     plays.length = 0;
+    // Escape puts a dragged pawn back.
     await drag("a2", "a1");
-    await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await promotionDialog.waitFor();
+    assert(
+      await promotionPiece("queen").evaluate(
+        (b) => b === document.activeElement,
+      ),
+    );
+    await scanA11y("promotion dialog");
+    await page.keyboard.press("Escape");
+    await assertCancelled("a2");
+    await named("a2, black pawn", "a1, empty");
+    await drag("a2", "a1");
+    await Promise.all([
+      page.waitForRequest("**/api/play"),
+      promotionPiece("knight").click(),
+    ]);
+    await idle();
     assert.deepEqual(plays, [{ move: "a2a1n" }]);
-    await page.locator("#promotion").selectOption("q");
+    // The next Escape does not reuse that choice.
+    plays.length = 0;
+    await page.locator("[data-square=a2]").click();
+    await page.locator("[data-square=a1]").click();
+    await promotionDialog.waitFor();
+    await page.keyboard.press("Escape");
+    await assertCancelled("a1");
+    // The close button cancels too, for touch screens without an Escape key.
+    await drag("a2", "a1");
+    await promotionDialog.getByRole("button", { name: "Cancel" }).click();
+    await assertCancelled("a2");
+    // A choice made for an earlier position is not sent.
+    await drag("a2", "a1");
+    await page.evaluate(() => {
+      boardData = { ...boardData };
+    });
+    await promotionPiece("queen").click();
+    await assertCancelled("a2");
+    // White promotes with the keyboard alone.
+    await page.unroute("**/api/play");
+    await mockPromotion("**/api/play", { reset: true }, "white");
+    await page.locator("#color").selectOption("white");
+    await page.locator("#newGame").click();
+    await page.locator("[data-square=a7].white").waitFor();
+    await idle();
+    plays.length = 0;
+    await page.locator("[data-square=a7]").focus();
+    await press("Enter", "ArrowUp", "Enter");
+    await promotionDialog.waitFor();
+    await press("Escape");
+    await assertCancelled("a8");
+    await press("ArrowDown", "Enter", "ArrowUp", "Enter");
+    await promotionDialog.waitFor();
+    await Promise.all([
+      page.waitForRequest("**/api/play"),
+      press("Tab", "Enter"),
+    ]);
+    await idle();
+    assert.deepEqual(plays, [{ move: "a7a8r" }]);
+    assert.equal(await focused(), "a8");
+    // A typed move names its piece, so it is sent as it is.
+    plays.length = 0;
+    await page.locator("#move").fill("a8=N");
+    await page.locator("#moveButton").click();
+    await idle();
+    assert.deepEqual(plays, [{ move: "a8=N" }]);
     await page.unroute("**/api/play");
     await newGame(page);
     // A finger drags too, without scrolling the page, and a cancelled touch snaps back (#254).
@@ -1074,6 +1154,26 @@ const path = require("node:path");
     // Practice says nothing about the game and leaves the status live (#259).
     assert.equal(await announced(), "");
     assert.equal(await statusLive(), "polite");
+    // Practice asks for the promotion piece as well (#256).
+    const openFirstDrill = async () => {
+      await page.evaluate(() => {
+        boardData.next = 0;
+      });
+      await page.locator("#nextDrill").click();
+      await idle();
+    };
+    await mockPromotion("**/api/drill", { index: 0 }, "white");
+    await openFirstDrill();
+    await page.locator("[data-square=a7].white").click();
+    await page.locator("[data-square=a8]").click();
+    const [drillRequest] = await Promise.all([
+      page.waitForRequest("**/api/drill"),
+      promotionPiece("bishop").click(),
+    ]);
+    assert.deepEqual(drillRequest.postDataJSON(), { index: 0, move: "a7a8b" });
+    await idle();
+    await page.unroute("**/api/drill");
+    await openFirstDrill();
     await page.locator("#reveal").click();
     await page.waitForFunction(() =>
       document
