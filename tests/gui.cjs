@@ -1262,10 +1262,12 @@ const path = require("node:path");
     assert.deepEqual(await pressed(), ["true", "false"]);
     await page.locator("#drillTab").click();
     assert.deepEqual(await pressed(), ["false", "true"]);
-    await page.waitForFunction(() =>
-      /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
-        document.querySelector("#drillCount").textContent,
-      ),
+    // Practice was opened before, so the text alone does not show that the new reply has arrived.
+    await page.waitForFunction(
+      () =>
+        /^1 \/ \d+ · 0 solved · (Opening|Middlegame|Endgame) · [a-z ]+ · Turning point · win chance −\d+ %$/.test(
+          document.querySelector("#drillCount").textContent,
+        ) && !document.body.hasAttribute("aria-busy"),
     );
     // Practice says nothing about the game and leaves the status live (#259).
     assert.equal(await announced(), "");
