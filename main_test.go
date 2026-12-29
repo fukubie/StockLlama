@@ -419,6 +419,7 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
 func TestDrillCorrectCaptureStaysOnBoard(t *testing.T) {
 	a := newApp(t.TempDir())
 	a.current = fixture(t)
