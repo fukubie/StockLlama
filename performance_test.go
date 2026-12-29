@@ -480,8 +480,8 @@ func TestAdviceReturnsNormalStockfishMove(t *testing.T) {
 	}
 }
 func TestShortCoachText(t *testing.T) {
-	s := shortText(strings.Repeat("A word. → More: words; ", 20))
-	if len(strings.Fields(s)) > 40 || strings.ContainsAny(s, ".·:;→←↓…") {
+	s := shortText(strings.Repeat("A word. → More: words; — ", 20))
+	if len(strings.Fields(s)) > 40 || strings.ContainsAny(s, ".·:;→←↓…—") {
 		t.Fatal(s)
 	}
 }

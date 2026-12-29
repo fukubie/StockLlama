@@ -245,12 +245,12 @@ func chessComError(err error) error {
 	var status statusError
 	if errors.As(err, &status) {
 		if status == http.StatusTooManyRequests {
-			return errors.New("chess.com is rate limiting requests; try again in a minute")
+			return errors.New("chess.com is rate limiting requests. Try again in a minute")
 		}
-		return fmt.Errorf("chess.com returned %d; check username or try again later", int(status))
+		return fmt.Errorf("chess.com returned %d. Check the username or try again later", int(status))
 	}
 	if errors.Is(err, errRequest) && !errors.Is(err, context.Canceled) {
-		return unreachableError{fmt.Errorf("cannot reach Chess.com; check internet or import a file")}
+		return unreachableError{fmt.Errorf("cannot reach Chess.com. Check your internet connection or import a file")}
 	}
 	return err
 }
@@ -259,14 +259,14 @@ func lichessError(err error) error {
 	if errors.As(err, &status) {
 		switch status {
 		case http.StatusTooManyRequests:
-			return errors.New("lichess.org is rate limiting requests; wait a minute and try again")
+			return errors.New("lichess.org is rate limiting requests. Wait a minute and try again")
 		case http.StatusNotFound:
 			return errors.New("lichess.org has no player with that name")
 		}
-		return fmt.Errorf("lichess.org returned %d; try again later", int(status))
+		return fmt.Errorf("lichess.org returned %d. Try again later", int(status))
 	}
 	if errors.Is(err, errRequest) && !errors.Is(err, context.Canceled) {
-		return unreachableError{errors.New("cannot reach lichess.org; check internet or import a file")}
+		return unreachableError{errors.New("cannot reach lichess.org. Check your internet connection or import a file")}
 	}
 	return err
 }
@@ -949,7 +949,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 	slices.SortStableFunc(p.Puzzles, func(x, y puzzle) int { return cmp.Compare(y.WinDrop, x.WinDrop) })
 	p.Puzzles = p.Puzzles[:min(len(p.Puzzles), keepPuzzles)]
 	if p.Games == 0 {
-		return nil, fmt.Errorf("no readable standard games found for %s; match the PGN White or Black name", username)
+		return nil, fmt.Errorf("no readable standard games found for %s. Match the PGN White or Black name", username)
 	}
 	if progress != nil {
 		progress(total, total, message(len(games)))

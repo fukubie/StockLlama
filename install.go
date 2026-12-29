@@ -102,7 +102,7 @@ func installEngine(ctx context.Context, notify ...func(int)) (_ string, err erro
 		url, name, digest = a.URL, a.Name, a.Digest
 	}
 	if url == "" {
-		return "", fmt.Errorf("no universal Stockfish build found; download from stockfishchess.org and set its path")
+		return "", fmt.Errorf("no universal Stockfish build found. Download it from stockfishchess.org and set its path")
 	}
 	if !strings.HasPrefix(url, "https://github.com/official-stockfish/Stockfish/releases/download/") {
 		return "", fmt.Errorf("unexpected Stockfish download URL")

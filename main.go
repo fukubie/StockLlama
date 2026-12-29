@@ -160,7 +160,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 // errBadDrill is returned when a saved drill position cannot be parsed.
-var errBadDrill = fmt.Errorf("this drill position is invalid; re-analyse the player to rebuild drills")
+var errBadDrill = fmt.Errorf("this drill position is invalid. Re-analyse the player to rebuild drills")
 
 // fail answers 502 when err is an unreachableError and 400 otherwise.
 func fail(w http.ResponseWriter, err error) {
@@ -573,7 +573,7 @@ func (a *app) handler() http.Handler {
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("X-StockLlama") != a.token {
-			http.Error(w, "session rejected; reload the app", http.StatusForbidden)
+			http.Error(w, "session rejected. Reload the app", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

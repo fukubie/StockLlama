@@ -739,12 +739,12 @@ func TestRealStockfish(t *testing.T) {
 func TestFetchErrorsNameChessCom(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || e.Error() != "chess.com returned 403; check username or try again later" {
+	if e == nil || e.Error() != "chess.com returned 403. Check the username or try again later" {
 		t.Fatal(e)
 	}
 	s.Close()
 	_, e = fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || e.Error() != "cannot reach Chess.com; check internet or import a file" {
+	if e == nil || e.Error() != "cannot reach Chess.com. Check your internet connection or import a file" {
 		t.Fatal(e)
 	}
 }
@@ -795,7 +795,7 @@ func TestFetchRateLimitMessage(t *testing.T) {
 	}))
 	defer s.Close()
 	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || e.Error() != "chess.com is rate limiting requests; try again in a minute" || calls != 2 {
+	if e == nil || e.Error() != "chess.com is rate limiting requests. Try again in a minute" || calls != 2 {
 		t.Fatal(calls, e)
 	}
 }
@@ -803,7 +803,7 @@ func TestFetchNotFoundNamesUsername(t *testing.T) {
 	s := httptest.NewServer(http.NotFoundHandler())
 	defer s.Close()
 	_, e := fetchGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || e.Error() != "chess.com returned 404; check username or try again later" {
+	if e == nil || e.Error() != "chess.com returned 404. Check the username or try again later" {
 		t.Fatal(e)
 	}
 }
@@ -876,11 +876,11 @@ func TestLichessError(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"rate limited", statusError(http.StatusTooManyRequests), "lichess.org is rate limiting requests; wait a minute and try again"},
+		{"rate limited", statusError(http.StatusTooManyRequests), "lichess.org is rate limiting requests. Wait a minute and try again"},
 		{"no player", statusError(http.StatusNotFound), "lichess.org has no player with that name"},
-		{"other status", statusError(http.StatusBadGateway), "lichess.org returned 502; try again later"},
-		{"unreachable", fmt.Errorf("%w: %w", errRequest, errors.New("dial tcp: connection refused")), "cannot reach lichess.org; check internet or import a file"},
-		{"timed out", fmt.Errorf("%w: %w", errRequest, context.DeadlineExceeded), "cannot reach lichess.org; check internet or import a file"},
+		{"other status", statusError(http.StatusBadGateway), "lichess.org returned 502. Try again later"},
+		{"unreachable", fmt.Errorf("%w: %w", errRequest, errors.New("dial tcp: connection refused")), "cannot reach lichess.org. Check your internet connection or import a file"},
+		{"timed out", fmt.Errorf("%w: %w", errRequest, context.DeadlineExceeded), "cannot reach lichess.org. Check your internet connection or import a file"},
 	} {
 		got := lichessError(tc.err)
 		if got == nil || got.Error() != tc.want {
@@ -900,8 +900,8 @@ func TestFetchLichessGamesStatusMessages(t *testing.T) {
 		code int
 		want string
 	}{
-		{http.StatusTooManyRequests, "lichess.org is rate limiting requests; wait a minute and try again"},
-		{http.StatusInternalServerError, "lichess.org returned 500; try again later"},
+		{http.StatusTooManyRequests, "lichess.org is rate limiting requests. Wait a minute and try again"},
+		{http.StatusInternalServerError, "lichess.org returned 500. Try again later"},
 	} {
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "0")
@@ -923,7 +923,7 @@ func TestFetchLichessGamesDoesNotRetryRateLimit(t *testing.T) {
 	}))
 	defer s.Close()
 	_, e := fetchLichessGames(context.Background(), s.Client(), s.URL, "target", 1)
-	if e == nil || e.Error() != "lichess.org is rate limiting requests; wait a minute and try again" {
+	if e == nil || e.Error() != "lichess.org is rate limiting requests. Wait a minute and try again" {
 		t.Fatalf("error = %v, want the wait-a-minute message", e)
 	}
 	if requests != 1 {

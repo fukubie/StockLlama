@@ -115,11 +115,11 @@ func modelRequest(ctx context.Context, s settings, method, path string, payload 
 		if errors.Is(err, context.Canceled) {
 			return context.Canceled // the browser left, so the service is not at fault
 		}
-		return unreachableError{fmt.Errorf("cannot reach the selected model service; check endpoint and whether it is running")}
+		return unreachableError{fmt.Errorf("cannot reach the selected model service. Check the endpoint and whether it is running")}
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("model service returned HTTP %d; check key, model, and endpoint", res.StatusCode)
+		return fmt.Errorf("model service returned HTTP %d. Check the key, model, and endpoint", res.StatusCode)
 	}
 	if err = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(target); err != nil {
 		return fmt.Errorf("model service returned an invalid response")

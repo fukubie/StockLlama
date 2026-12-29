@@ -176,7 +176,7 @@ func (a *app) handlePlay(w http.ResponseWriter, r *http.Request) {
 			m, source, err = chooseMove(g.Position(), p, a)
 		}()
 		if a.game != game || a.game.Position() != pos {
-			fail(w, fmt.Errorf("the game changed during the search; try again"))
+			fail(w, fmt.Errorf("the game changed during the search. Try again"))
 			return
 		}
 		if err != nil {
@@ -250,7 +250,7 @@ func (a *app) handleDrill(w http.ResponseWriter, r *http.Request) {
 		}
 		correct = m.String() == q.Best
 		if correct {
-			message = "Correct — you found the engine's preferred reply."
+			message = "Correct. You found the engine's preferred reply."
 		} else {
 			message = "Try again, or reveal the engine's preferred reply."
 		}

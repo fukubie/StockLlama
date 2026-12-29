@@ -109,7 +109,7 @@ func storedGames(dir string, accounts []account) (games []rawGame, warning strin
 		}
 	}
 	if len(all) == 0 {
-		return nil, "", fmt.Errorf("no stored games for these accounts; sync them first")
+		return nil, "", fmt.Errorf("no stored games for these accounts. Sync them first")
 	}
 	slices.SortStableFunc(all, func(x, y dated) int { return strings.Compare(y.when, x.when) })
 	games = make([]rawGame, len(all))

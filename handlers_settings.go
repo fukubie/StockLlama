@@ -92,7 +92,7 @@ func (a *app) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", `Add-Type -AssemblyName System.Windows.Forms; $picker = New-Object System.Windows.Forms.FolderBrowserDialog; $picker.Description = 'Choose your Ollama models folder'; if ($picker.ShowDialog() -eq 'OK') { [Console]::Write($picker.SelectedPath) }`)
 	out, err := cmd.Output()
 	if err != nil {
-		fail(w, fmt.Errorf("folder picker unavailable; paste the path instead"))
+		fail(w, fmt.Errorf("folder picker unavailable. Paste the path instead"))
 		return
 	}
 	writeJSON(w, map[string]string{"folder": strings.TrimSpace(string(out))})

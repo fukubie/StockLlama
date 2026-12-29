@@ -10,7 +10,7 @@ import (
 )
 
 func shortText(s string) string {
-	s = strings.NewReplacer(".", " ", "·", " ", "→", " ", "←", " ", "↓", " ", "…", " ", ";", " ", ":", " ").Replace(s)
+	s = strings.NewReplacer(".", " ", "·", " ", "→", " ", "←", " ", "↓", " ", "…", " ", ";", " ", ":", " ", "—", " ").Replace(s)
 	words := strings.Fields(s)
 	return strings.Join(words[:min(40, len(words))], " ")
 }
