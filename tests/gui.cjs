@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData:writable, api, clickSquare, drawBoard, openRoom, replies, state */
+/* global boardData:writable, api, clickSquare, drawBoard, openRoom, replies, sounds, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -79,6 +79,32 @@ const path = require("node:path");
           // The page can navigate away before the body is read.
         }
       }
+    });
+    // Record the tones instead of playing them. Other pages in this suite keep the real AudioContext (#435).
+    await page.addInitScript(() => {
+      window.sounds = [];
+      window.AudioContext = class {
+        currentTime = 0;
+        resume() {
+          return Promise.reject(Error("blocked"));
+        }
+        createGain() {
+          const gain = {
+            setValueAtTime() {},
+            exponentialRampToValueAtTime() {},
+          };
+          return { gain, connect() {} };
+        }
+        createOscillator() {
+          const frequency = {};
+          return {
+            frequency,
+            connect: (node) => node,
+            start: (at) => sounds.push({ pitch: frequency.value, at }),
+            stop() {},
+          };
+        }
+      };
     });
     await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
     originalSettings = await page.evaluate(() =>
@@ -1535,6 +1561,74 @@ const path = require("node:path");
       assert.equal(await announced(), text);
       await page.unroute("**/api/play");
     }
+    // A move and a capture sound different, and the reply sounds after the move (#435).
+    const heard = () => page.evaluate(() => sounds.splice(0));
+    await page.locator("#color").selectOption("white");
+    await newGame(page);
+    await heard();
+    const playMocked = async (...sans) => {
+      await page.route("**/api/play", async (route) => {
+        const r = await route.fetch({ postData: { reset: true } });
+        return route.fulfill({
+          response: r,
+          json: { ...(await r.json()), history: sans.map((san) => ({ san })) },
+        });
+      });
+      await page.locator("#move").fill("e4");
+      await page.locator("#moveButton").click();
+      await page.waitForFunction(
+        (n) =>
+          boardData.history.length === n &&
+          !document.body.hasAttribute("aria-busy"),
+        sans.length,
+      );
+      await page.unroute("**/api/play");
+      return heard();
+    };
+    const [move, reply] = await playMocked("e4", "d5");
+    assert.equal(move.pitch, reply.pitch);
+    assert(reply.at > move.at);
+    const [capture, castle, ...others] = await playMocked(
+      "e4",
+      "d5",
+      "exd5",
+      "O-O",
+    );
+    assert.notEqual(capture.pitch, move.pitch);
+    assert.equal(castle.pitch, move.pitch);
+    assert.deepEqual(others, []);
+    // A new game, a rejected move, an earlier position and an undo are silent.
+    await newGame(page);
+    await page.locator("#move").fill("e5");
+    await page.locator("#moveButton").click();
+    await idle();
+    assert.equal((await history()).length, 0);
+    assert.deepEqual(await heard(), []);
+    await playText("e4");
+    assert.equal((await heard()).length, 2);
+    await listed.first().click();
+    await listed.last().click();
+    await undo();
+    assert.deepEqual(await heard(), []);
+    // As Black, the opponent's first move sounds.
+    await page.locator("#color").selectOption("black");
+    await page.locator("#newGame").click();
+    await moved(page);
+    assert.equal((await heard()).length, 1);
+    // Without Web Audio the game goes on.
+    await page.reload();
+    await page.waitForFunction(() => state?.profile);
+    await page.evaluate(() => {
+      window.AudioContext = undefined;
+      openRoom();
+    });
+    await page.locator("#color").selectOption("white");
+    await newGame(page);
+    await playText("e4");
+    await assertList();
+    await page.reload();
+    await page.waitForFunction(() => state?.profile);
+    await page.evaluate(() => openRoom());
     const pressed = () =>
       page
         .locator(".tabs button")
@@ -1694,8 +1788,20 @@ const path = require("node:path");
       (best) => boardData.legal.find((m) => m !== best),
       drill.best_move,
     );
+    // Only the correct answer sounds, as a capture when it is one (#435).
+    await heard();
+    await page.locator("#move").fill(otherMove);
+    await page.locator("#moveButton").click();
+    await page.locator("#workStatus", { hasText: "Try again" }).waitFor();
+    await idle();
+    assert.deepEqual(await heard(), []);
     await solveDrill();
     await drillShows("1 / 3 · 2 solved · ");
+    const solution = await page.evaluate(() => boardData.solution);
+    assert.deepEqual(
+      (await heard()).map((s) => s.pitch),
+      [(solution.includes("x") ? capture : move).pitch],
+    );
     // The solved position stays on the board, without a hint or another move, until the next drill (#426).
     const solvedBoard = () =>
       page.evaluate(() => ({
@@ -1788,7 +1894,7 @@ const path = require("node:path");
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

@@ -664,13 +664,49 @@ function endDrag(e) {
 $("board").onpointerup = endDrag;
 $("board").onpointercancel = endDrag;
 $("board").onlostpointercapture = endDrag;
+let audio;
+// Browsers only allow sound after a click or a key press, so call this before the request.
+function openAudio() {
+  try {
+    audio ??= new AudioContext();
+    audio.resume().catch(() => {});
+  } catch {
+    // The game goes on without sound.
+  }
+}
+// One short tone per move, lower and longer for a capture, with a gap before the next one.
+function playSounds(sans) {
+  try {
+    sans.forEach((san, i) => {
+      const capture = san.includes("x"),
+        start = audio.currentTime + i * 0.3,
+        end = start + (capture ? 0.2 : 0.08),
+        tone = audio.createOscillator(),
+        volume = audio.createGain();
+      tone.type = "triangle";
+      tone.frequency.value = capture ? 220 : 520;
+      volume.gain.setValueAtTime(0.3, start);
+      volume.gain.exponentialRampToValueAtTime(0.001, end);
+      tone.connect(volume).connect(audio.destination);
+      tone.start(start);
+      tone.stop(end);
+    });
+  } catch {
+    // The game goes on without sound.
+  }
+}
 async function sendMove(move) {
+  openAudio();
+  const before = playedMoves().length;
   boardData =
     mode === "play"
       ? await api("play", { move })
       : await api("drill", { index: drillIndex, move });
   if (boardData.solution) boardData.message += " Play " + boardData.solution;
   drawBoard(mode === "play" ? moveSentence() : "");
+  if (mode === "play")
+    playSounds(boardData.history.slice(before).map((m) => m.san));
+  else if (boardData.correct) playSounds([boardData.solution]);
   $("move").value = "";
 }
 async function loadDrill() {
@@ -862,9 +898,11 @@ $("moveForm").onsubmit = (e) => {
 };
 $("newGame").onclick = () =>
   action(async () => {
+    openAudio();
     boardData = await api("play", { reset: true, color: $("color").value });
     replies = [];
     drawBoard(moveSentence());
+    playSounds(boardData.history.map((m) => m.san));
   });
 $("playTab").onclick = () =>
   action(async () => {
