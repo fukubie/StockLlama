@@ -854,6 +854,10 @@ $("moveForm").onsubmit = (e) => {
     toast("Choose the last move in the list to play on");
     return;
   }
+  if (mode === "drill" && boardData.correct) {
+    toast("Choose Next position to go on");
+    return;
+  }
   if ($("move").value.trim()) action(() => sendMove($("move").value.trim()));
 };
 $("newGame").onclick = () =>

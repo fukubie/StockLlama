@@ -1690,8 +1690,34 @@ const path = require("node:path");
     };
     await page.locator("#drillTab").click();
     await drillShows("1 / 3 · 1 solved · ");
+    const otherMove = await page.evaluate(
+      (best) => boardData.legal.find((m) => m !== best),
+      drill.best_move,
+    );
     await solveDrill();
     await drillShows("1 / 3 · 2 solved · ");
+    // The solved position stays on the board, without a hint or another move, until the next drill (#426).
+    const solvedBoard = () =>
+      page.evaluate(() => ({
+        fen: boardData.fen,
+        last: [...document.querySelectorAll("#board .last")]
+          .map((b) => b.dataset.square)
+          .sort(),
+        hint: document.querySelector("#coachText").textContent,
+      }));
+    const solved = await solvedBoard();
+    assert.notEqual(solved.fen, drill.fen);
+    assert.deepEqual(
+      solved.last,
+      [drill.best_move.slice(0, 2), drill.best_move.slice(2, 4)].sort(),
+    );
+    assert.equal(solved.hint, "");
+    await page.locator("#move").fill(otherMove);
+    await page.locator("#moveButton").click();
+    await page.waitForFunction(
+      () => !document.body.hasAttribute("aria-busy"),
+    );
+    assert.deepEqual(await solvedBoard(), solved);
     await page.locator("#nextDrill").click();
     await drillShows("3 / 3 · 2 solved · ");
     assert(
