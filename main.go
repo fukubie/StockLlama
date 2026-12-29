@@ -315,9 +315,9 @@ type drillResponse struct {
 	Kind    string   `json:"kind,omitempty"`
 	Legal   []string `json:"legal"`
 	// LastMove is the correct drill move in UCI form, once played.
-	LastMove	string	`json:"last_move,omitempty"`
-	Loss	int	`json:"loss"`
-	Message	string	`json:"message"`
+	LastMove string `json:"last_move,omitempty"`
+	Loss     int    `json:"loss"`
+	Message  string `json:"message"`
 	// Next is the index of the drill to show after this one.
 	Next  int    `json:"next"`
 	Phase string `json:"phase,omitempty"`
