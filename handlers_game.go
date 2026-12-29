@@ -274,12 +274,23 @@ func (a *app) handleDrill(w http.ResponseWriter, r *http.Request) {
 			result.SolvedCount++
 		}
 	}
-	for _, m := range g.ValidMoves() {
-		result.Legal = append(result.Legal, m.String())
-	}
 	if in.Reveal || correct {
+		// The solution is named from the original position, before any move is played.
 		m, _ := legalMove(g.Position(), q.Best)
 		result.Solution = (chess.AlgebraicNotation{}).Encode(g.Position(), m)
+		if correct {
+			// Play the correct move so the board keeps it, capture included,
+			// and offer no further moves until the next drill loads.
+			if err := g.Move(m); err == nil {
+				result.Fen = g.Position().String()
+				result.LastMove = q.Best
+			}
+		}
+	}
+	if !correct {
+		for _, m := range g.ValidMoves() {
+			result.Legal = append(result.Legal, m.String())
+		}
 	}
 	writeJSON(w, result)
 }
