@@ -452,6 +452,13 @@ function replyKeeper() {
 }
 async function updateHint(store = true) {
   if ($("coachPanel").classList.contains("closed")) return;
+  // After a correct drill answer the hint endpoint still sees the original
+  // position, so it would suggest the move that was just played.
+  if (mode === "drill" && boardData.correct) {
+    hintVersion++;
+    $("coachText").textContent = "";
+    return;
+  }
   const revision = ++hintVersion;
   $("coachText").textContent = "Finding a reply";
   const keep = replyKeeper();
