@@ -406,7 +406,7 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 				want = append(want, "solution")
 			}
 			if tc.correct {
-				want = append(want, "last_move")
+				want = slices.Insert(want, 2, "last_move")
 			}
 			want = append(want, "solved_count", "win_drop")
 			if got := slices.Sorted(maps.Keys(v)); !slices.Equal(got, want) {
