@@ -21,17 +21,19 @@ if ($needsBuild) {
     & $goPath build -trimpath -ldflags='-s -w' -o bin\stockllama.exe .
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 }
-$appProcess = Start-Process -FilePath (Join-Path $PSScriptRoot 'bin\stockllama.exe') -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru
+$appProcess = Start-Process -FilePath (Join-Path $PSScriptRoot 'bin\stockllama.exe') -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
 try {
     $ready = $false
     for ($attempt = 0; $attempt -lt 50; $attempt++) {
         if ($appProcess.HasExited) { throw 'StockLlama exited before it was ready.' }
         try { Invoke-RestMethod "$appUrl/health" -TimeoutSec 1 | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 100 }
     }
-    if (!$ready) { throw "The app did not start. Check that $address is free." }
+    if (!$ready) { Stop-Process -Id $appProcess.Id; throw "The app did not start. Check that $address is free." }
     Write-Host "StockLlama: $appUrl - press Ctrl+C to stop."
     Start-Process $appUrl -WindowStyle Hidden
-    $appProcess.WaitForExit()
+    # Ctrl+C cannot interrupt a blocking wait.
+    while (!$appProcess.HasExited) { Start-Sleep -Milliseconds 200 }
 } finally {
-    if (!$appProcess.HasExited) { Stop-Process -Id $appProcess.Id }
+    # Ctrl+C also reaches the app. Its own shutdown can take just over 10 seconds.
+    if (!$appProcess.WaitForExit(15000)) { Stop-Process -Id $appProcess.Id }
 }
