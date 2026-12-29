@@ -405,6 +405,9 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 			if tc.solution {
 				want = append(want, "solution")
 			}
+			if tc.correct {
+				want = append(want, "last_move")
+			}
 			want = append(want, "solved_count", "win_drop")
 			if got := slices.Sorted(maps.Keys(v)); !slices.Equal(got, want) {
 				t.Fatalf("keys = %v, want %v", got, want)
@@ -416,6 +419,30 @@ func TestDrillWrongCorrectReveal(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+func TestDrillCorrectCaptureStaysOnBoard(t *testing.T) {
+	a := newApp(t.TempDir())
+	a.current = fixture(t)
+	// White queen on e4 can capture the pawn on d5.
+	fen := "4k3/8/8/3p4/4Q3/8/8/4K3 w - - 0 1"
+	a.current.Puzzles = []puzzle{{FEN: fen, Best: "e4d5", Loss: 200}}
+	code, data := request(t, a, "POST", "/api/drill", map[string]any{"index": 0, "move": "e4e5"})
+	var wrong drillResponse
+	if err := json.Unmarshal(data, &wrong); code != 200 || err != nil || wrong.Correct || wrong.Fen != fen || len(wrong.Legal) == 0 || wrong.LastMove != "" {
+		t.Fatalf("wrong move = %d %s, want original position ready for another try", code, data)
+	}
+	code, data = request(t, a, "POST", "/api/drill", map[string]any{"index": 0, "move": "e4d5"})
+	var got drillResponse
+	if err := json.Unmarshal(data, &got); code != 200 || err != nil || !got.Correct {
+		t.Fatalf("correct capture = %d %s", code, data)
+	}
+	if got.LastMove != "e4d5" || len(got.Legal) != 0 || got.Solution != "Qxd5" {
+		t.Fatalf("correct capture = %+v, want last_move e4d5, no legal moves, solution Qxd5", got)
+	}
+	if !strings.HasPrefix(got.Fen, "4k3/8/8/3Q4/8/8/8/4K3 ") {
+		t.Fatalf("fen after capture = %q, want queen on d5 and pawn gone", got.Fen)
+	}
+}
+
 func TestDrillSendsTags(t *testing.T) {
 	a := newApp(t.TempDir())
 	a.current = fixture(t)
