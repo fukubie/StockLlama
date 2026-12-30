@@ -79,6 +79,73 @@ func TestColorsAndResults(t *testing.T) {
 		})
 	}
 }
+func TestBuildProfileRating(t *testing.T) {
+	// game is a synthetic game with raw rating tags; an empty value leaves the tag out.
+	game := func(white, black, whiteElo, blackElo string) rawGame {
+		tags := fmt.Sprintf("[White %q]\n[Black %q]\n[Result \"1-0\"]\n", white, black)
+		if whiteElo != "" {
+			tags += fmt.Sprintf("[WhiteElo %q]\n", whiteElo)
+		}
+		if blackElo != "" {
+			tags += fmt.Sprintf("[BlackElo %q]\n", blackElo)
+		}
+		return rawGame{PGN: tags + "\n1. e4 e5 1-0"}
+	}
+	second := game("Other", "Second", "2500", "1800")
+	second.Player = "Second"
+	unreadable := rawGame{PGN: "[White \"Target\"]\n[WhiteElo \"2800\"]\n\n1. e9"}
+	for _, tc := range []struct {
+		name  string
+		games []rawGame
+		want  int
+	}{
+		{"white", []rawGame{game("Target", "Other", "1400", "2500")}, 1400},
+		{"black", []rawGame{game("Other", "Target", "2500", "1300")}, 1300},
+		{"average of both colours", []rawGame{game("Target", "Other", "1400", "2500"), game("Other", "Target", "2500", "1300")}, 1350},
+		{"second account", []rawGame{game("Target", "Other", "1400", "2500"), second}, 1600},
+		{"only the opponent has one", []rawGame{game("Target", "Other", "", "2500")}, 0},
+		{"no ratings", []rawGame{game("Target", "Other", "", "")}, 0},
+		{"invalid ones are ignored", []rawGame{
+			game("Target", "Other", "1400", "2500"),
+			game("Target", "Other", "", "2500"),
+			game("Target", "Other", "?", "2500"),
+			game("Target", "Other", "-", "2500"),
+			game("Target", "Other", "0", "2500"),
+			game("Target", "Other", "-1200", "2500"),
+			game("Target", "Other", "1500.5", "2500"),
+			game("Target", "Other", "9223372036854775807", "2500"),
+		}, 1400},
+		{"skipped games do not count", []rawGame{game("Target", "Other", "1400", "2500"), game("Other", "Stranger", "2500", "2600"), unreadable}, 1400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := buildProfile(context.Background(), tc.games, "Target", nil, nil)
+			if err != nil || p.Rating != tc.want {
+				t.Fatalf("profile = %+v, err %v, want rating %d", p, err, tc.want)
+			}
+		})
+	}
+}
+func TestProfileRatingJSON(t *testing.T) {
+	p := fixture(t)
+	data, err := json.Marshal(p)
+	if err != nil || strings.Contains(string(data), `"rating"`) {
+		t.Fatalf("profile without a rating saved as %s, err %v", data, err)
+	}
+	// This is the shape of a profile saved before ratings existed.
+	if _, old, err := importData("player.json", data); err != nil || old.Rating != 0 {
+		t.Fatal(old, err)
+	}
+	for rating, ok := range map[int]bool{1400: true, -1: false} {
+		p.Rating = rating
+		if data, err = json.Marshal(p); err != nil {
+			t.Fatal(err)
+		}
+		_, got, err := importData("player.json", data)
+		if (err == nil) != ok || ok && got.Rating != rating {
+			t.Fatalf("rating %d loaded as %+v, err %v", rating, got, err)
+		}
+	}
+}
 func TestOpeningFromECOURL(t *testing.T) {
 	for _, tc := range []struct{ url, want string }{
 		{"https://www.chess.com/openings/Sicilian-Defense-Taimanov-Variation-5.Nc3-a6-6.f4", "Sicilian Defense"},

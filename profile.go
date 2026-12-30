@@ -138,6 +138,7 @@ type profile struct {
 	Puzzles  []puzzle                  `json:"puzzles"`
 	Analysed int                       `json:"analysed_moves"`
 	Loss     int                       `json:"loss_cp_total"`
+	Rating   int                       `json:"rating,omitempty"` // the player's average rating over the studied games; 0 when none has one
 }
 type rawGame struct {
 	PGN   string `json:"pgn"`
@@ -692,7 +693,7 @@ func validAccounts(accounts []account) bool {
 	return true
 }
 func validateProfile(p *profile) error {
-	if p.Version != 1 || !usernameRE.MatchString(p.Username) || p.Games < 1 || p.Moves == nil || p.Openings == nil || p.Record == nil || p.Analysed < 0 || p.Loss < 0 {
+	if p.Version != 1 || !usernameRE.MatchString(p.Username) || p.Games < 1 || p.Moves == nil || p.Openings == nil || p.Record == nil || p.Analysed < 0 || p.Loss < 0 || p.Rating < 0 {
 		return fmt.Errorf("invalid or unsupported player profile")
 	}
 	if !validProfileSite(p.Site) {
@@ -850,6 +851,7 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 		}
 		return value, err
 	}
+	ratings, rated := 0, 0
 	for i, raw := range games {
 		game := parsed[i]
 		if game == nil { // not standard chess or unreadable
@@ -876,6 +878,11 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 			continue
 		}
 		p.Games++
+		// 16 bits hold any real rating and keep a bad tag from overflowing the sum.
+		if n, err := strconv.ParseUint(tags[color.Name()+"Elo"], 10, 16); err == nil && n > 0 {
+			ratings += int(n)
+			rated++
+		}
 		opening := cmp.Or(openingName(tags["Opening"]), openingFromECOURL(tags["ECOUrl"]), tags["ECO"], "Unclassified")
 		p.Openings[opening]++
 		outcome := "unknown"
@@ -950,6 +957,9 @@ func buildProfile(ctx context.Context, games []rawGame, username string, e analy
 	p.Puzzles = p.Puzzles[:min(len(p.Puzzles), keepPuzzles)]
 	if p.Games == 0 {
 		return nil, fmt.Errorf("no readable standard games found for %s; match the PGN White or Black name", username)
+	}
+	if rated > 0 {
+		p.Rating = ratings / rated
 	}
 	if progress != nil {
 		progress(total, total, message(len(games)))
