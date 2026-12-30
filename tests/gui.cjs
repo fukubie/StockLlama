@@ -104,6 +104,10 @@ const path = require("node:path");
             stop() {},
           };
         }
+        close() {
+          sounds.length = 0; // a closed context drops what is still waiting
+          return Promise.resolve();
+        }
       };
     });
     await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
@@ -196,7 +200,7 @@ const path = require("node:path");
       assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1);
       for (const id of roomControls)
         assert.equal(await page.locator("header " + id).isVisible(), inRoom);
-      for (const id of ["#themeButton", "#openSettings"])
+      for (const id of ["#themeButton", "#soundButton", "#openSettings"])
         assert.equal(await page.locator("header " + id).isVisible(), true);
     };
     await assertHeader(false);
@@ -309,6 +313,13 @@ const path = require("node:path");
     await assertTheme(blocked, ...dark);
     await blocked.locator("#themeButton").click();
     await assertTheme(blocked, ...light);
+    const blockedSound = blocked.getByRole("button", {
+      name: "Sound",
+      exact: true,
+    });
+    assert.equal(await blockedSound.getAttribute("aria-pressed"), "true");
+    await blockedSound.click();
+    assert.equal(await blockedSound.getAttribute("aria-pressed"), "false");
     await blocked.close();
     await page.locator("#openSettings").click();
     await page.locator("#settingsDialog").waitFor({ state: "visible" });
@@ -1615,6 +1626,35 @@ const path = require("node:path");
     await page.locator("#newGame").click();
     await moved(page);
     assert.equal((await heard()).length, 1);
+    // The Sound button works from the keyboard, at once, and the choice survives a reload (#436).
+    const soundButton = page.getByRole("button", { name: "Sound", exact: true });
+    const soundPressed = () => soundButton.getAttribute("aria-pressed");
+    const reopen = async () => {
+      await page.reload();
+      await page.waitForFunction(() => state?.profile);
+      await page.evaluate(() => openRoom());
+      await page.locator("#color").selectOption("white");
+    };
+    assert.equal(await soundPressed(), "true");
+    await page.locator("#color").selectOption("white");
+    await newGame(page);
+    await playText("e4");
+    await soundButton.press("Enter");
+    assert.equal(await soundPressed(), "false");
+    assert.deepEqual(await heard(), []);
+    await playText("a3");
+    assert.deepEqual(await heard(), []);
+    await reopen();
+    assert.equal(await soundPressed(), "false");
+    await newGame(page);
+    await playText("e4");
+    assert.deepEqual(await heard(), []);
+    await soundButton.press("Space");
+    assert.equal(await soundPressed(), "true");
+    await playText("a3");
+    assert.equal((await heard()).length, 2);
+    await reopen();
+    assert.equal(await soundPressed(), "true");
     // Without Web Audio the game goes on.
     await page.reload();
     await page.waitForFunction(() => state?.profile);
@@ -1894,7 +1934,7 @@ const path = require("node:path");
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

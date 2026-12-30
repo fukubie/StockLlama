@@ -664,9 +664,32 @@ function endDrag(e) {
 $("board").onpointerup = endDrag;
 $("board").onpointercancel = endDrag;
 $("board").onlostpointercapture = endDrag;
-let audio;
+let audio,
+  soundOn = true;
+try {
+  soundOn = localStorage.getItem("sound") !== "off";
+} catch {
+  // Storage can be blocked. Sound is on by default.
+}
+$("soundButton").ariaPressed = soundOn;
+$("soundButton").onclick = () => {
+  soundOn = !soundOn;
+  $("soundButton").ariaPressed = soundOn;
+  if (soundOn) openAudio();
+  else {
+    // Closing also drops a reply sound that is still waiting.
+    audio?.close();
+    audio = undefined;
+  }
+  try {
+    localStorage.setItem("sound", soundOn ? "on" : "off");
+  } catch {
+    // The choice still applies, but only until a reload.
+  }
+};
 // Browsers only allow sound after a click or a key press, so call this before the request.
 function openAudio() {
+  if (!soundOn) return;
   try {
     audio ??= new AudioContext();
     audio.resume().catch(() => {});
@@ -676,6 +699,7 @@ function openAudio() {
 }
 // One short tone per move, lower and longer for a capture, with a gap before the next one.
 function playSounds(sans) {
+  if (!audio) return;
   try {
     sans.forEach((san, i) => {
       const capture = san.includes("x"),
