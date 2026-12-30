@@ -482,7 +482,7 @@ const path = require("node:path");
           busy: false,
           percent: 0,
           message: "Failed",
-          error: "no stored games for these accounts; sync them first",
+          error: "no stored games for these accounts. Sync them first",
         },
       }),
     );
