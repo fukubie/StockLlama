@@ -194,6 +194,67 @@ func TestTopMovesFailsWhenWriteFails(t *testing.T) {
 	}
 }
 
+// uciEngine is a fake Stockfish that records its input and answers each search
+// with the next reply. An empty reply stops it.
+type uciEngine struct {
+	sent    []string
+	replies []string
+	lines   chan string
+}
+
+func (f *uciEngine) Close() error { return nil }
+func (f *uciEngine) Write(p []byte) (int, error) {
+	s := strings.TrimSpace(string(p))
+	f.sent = append(f.sent, s)
+	if strings.HasPrefix(s, "go ") {
+		if f.replies[0] == "" {
+			close(f.lines)
+		} else {
+			f.lines <- f.replies[0]
+		}
+		f.replies = f.replies[1:]
+	}
+	return len(p), nil
+}
+
+func TestLimitedMove(t *testing.T) {
+	for _, tc := range []struct{ rating, elo int }{{0, 1500}, {800, 1320}, {1320, 1320}, {1400, 1400}, {3190, 3190}, {3500, 3190}} {
+		t.Run(fmt.Sprint(tc.rating), func(t *testing.T) {
+			f := &uciEngine{replies: []string{"bestmove e2e4", "bestmove d2d4"}, lines: make(chan string, 1)}
+			e := &engine{in: f, lines: f.lines}
+			if got, err := e.LimitedMove("startpos", 10, tc.rating); err != nil || got != "e2e4" {
+				t.Fatalf("LimitedMove = %q, %v, want e2e4", got, err)
+			}
+			if v, err := e.Analyse("startpos", 20); err != nil || v.Move != "d2d4" {
+				t.Fatalf("Analyse = %+v, %v, want d2d4", v, err)
+			}
+			want := []string{
+				fmt.Sprintf("setoption name UCI_Elo value %d", tc.elo),
+				"setoption name UCI_LimitStrength value true",
+				"position fen startpos",
+				"go movetime 10",
+				"setoption name UCI_LimitStrength value false",
+				"position fen startpos",
+				"go movetime 20",
+			}
+			if !slices.Equal(f.sent, want) {
+				t.Fatalf("engine input = %q, want %q", f.sent, want)
+			}
+		})
+	}
+}
+
+func TestLimitedMoveTurnsLimitOffOnError(t *testing.T) {
+	f := &uciEngine{replies: []string{""}, lines: make(chan string)}
+	e := &engine{in: f, lines: f.lines}
+	if got, err := e.LimitedMove("startpos", 10, 1400); err == nil || got != "" {
+		t.Fatalf("LimitedMove = %q, %v, want an error and no move", got, err)
+	}
+	if last := f.sent[len(f.sent)-1]; last != "setoption name UCI_LimitStrength value false" {
+		t.Fatalf("last engine input = %q, want the limit turned off", last)
+	}
+}
+
 func TestMateHelpers(t *testing.T) {
 	for n := -20; n <= 20; n++ {
 		cp := mateScore(n)

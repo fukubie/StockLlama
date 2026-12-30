@@ -38,6 +38,7 @@ func fixture(t *testing.T) *profile {
 
 type fakeEngine struct {
 	calls  int
+	rating int // the last rating passed to LimitedMove
 	values []evaluation
 	err    error
 }
@@ -53,6 +54,11 @@ func (e *fakeEngine) Analyse(string, int) (evaluation, error) {
 	v := e.values[0]
 	e.values = e.values[1:]
 	return v, nil
+}
+func (e *fakeEngine) LimitedMove(fen string, ms, rating int) (string, error) {
+	e.rating = rating
+	v, err := e.Analyse(fen, ms)
+	return v.Move, err
 }
 func TestTargetModel(t *testing.T) {
 	p := fixture(t)
@@ -211,6 +217,7 @@ func TestSpecialMoves(t *testing.T) {
 }
 func TestLearnedMoveAndFallback(t *testing.T) {
 	p := fixture(t)
+	p.Rating = 1400
 	e := &fakeEngine{}
 	m, source, err := chooseMove(chess.StartingPosition(), p, e)
 	if err != nil || m.String() != "e2e4" || source != "learned" || e.calls != 0 {
@@ -218,8 +225,8 @@ func TestLearnedMoveAndFallback(t *testing.T) {
 	}
 	p.Moves = map[string]map[string]int{}
 	m, source, err = chooseMove(chess.StartingPosition(), p, e)
-	if err != nil || source != "Stockfish fallback" || m.String() != "e2e4" || e.calls != 1 {
-		t.Fatal(m, source, err)
+	if err != nil || source != "Stockfish fallback" || m.String() != "e2e4" || e.calls != 1 || e.rating != 1400 {
+		t.Fatal(m, source, err, e.rating)
 	}
 }
 func TestScorePerspective(t *testing.T) {

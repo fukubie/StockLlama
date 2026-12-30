@@ -1084,6 +1084,10 @@ func (e *slowEngine) Analyse(fen string, ms int) (evaluation, error) {
 	}
 	return evaluation{Move: g.ValidMoves()[0].String()}, nil
 }
+func (e *slowEngine) LimitedMove(fen string, ms, _ int) (string, error) {
+	v, err := e.Analyse(fen, ms)
+	return v.Move, err
+}
 func (e *slowEngine) TopMoves(string, int, int) ([]string, error) { return nil, nil }
 func (e *slowEngine) Close()                                      { e.closed.Store(true) }
 
@@ -1144,6 +1148,10 @@ type countEngine struct{ closed int }
 func (e *countEngine) Analyse(fen string, ms int) (evaluation, error) {
 	g, _ := gameAt(fen)
 	return evaluation{Move: g.ValidMoves()[0].String()}, nil
+}
+func (e *countEngine) LimitedMove(fen string, ms, _ int) (string, error) {
+	v, err := e.Analyse(fen, ms)
+	return v.Move, err
 }
 func (e *countEngine) TopMoves(fen string, ms, n int) ([]string, error) {
 	g, _ := gameAt(fen)

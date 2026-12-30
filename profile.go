@@ -986,7 +986,9 @@ func gamePhase(ply int, pos *chess.Position) string {
 	return "middlegame"
 }
 
-func chooseMove(pos *chess.Position, p *profile, e analyser) (*chess.Move, string, error) {
+// chooseMove plays a move the player has made in this position, or one at about
+// their rating when they have none.
+func chooseMove(pos *chess.Position, p *profile, e limitedMover) (*chess.Move, string, error) {
 	counts := p.Moves[key(pos)]
 	total := 0
 	for _, m := range pos.ValidMoves() {
@@ -1001,11 +1003,11 @@ func chooseMove(pos *chess.Position, p *profile, e analyser) (*chess.Move, strin
 			}
 		}
 	}
-	v, err := e.Analyse(pos.String(), 80)
+	move, err := e.LimitedMove(pos.String(), 80, p.Rating)
 	if err != nil {
 		return nil, "", err
 	}
-	m, err := legalMove(pos, v.Move)
+	m, err := legalMove(pos, move)
 	return m, "Stockfish fallback", err
 }
 

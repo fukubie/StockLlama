@@ -24,8 +24,12 @@ type evaluation struct {
 type analyser interface {
 	Analyse(string, int) (evaluation, error)
 }
+type limitedMover interface {
+	LimitedMove(string, int, int) (string, error)
+}
 type searchEngine interface {
 	analyser
+	limitedMover
 	TopMoves(string, int, int) ([]string, error)
 	Close()
 }
@@ -206,6 +210,29 @@ func (e *engine) TopMoves(fen string, ms, n int) ([]string, error) {
 		return nil, err
 	}
 	return moves, nil
+}
+
+// The UCI_Elo range of the pinned Stockfish, and the rating used for a player
+// without one.
+const (
+	minElo     = 1320
+	maxElo     = 3190
+	defaultElo = 1500
+)
+
+// LimitedMove returns a move for the position at about the given rating, where 0
+// means unknown. It turns the limit off again, so later searches on e use full
+// strength. Like Analyse, it must not run at the same time as another search on e.
+func (e *engine) LimitedMove(fen string, ms, rating int) (string, error) {
+	elo := min(max(cmp.Or(rating, defaultElo), minElo), maxElo)
+	defer e.send("setoption name UCI_LimitStrength value false")
+	if err := e.send(fmt.Sprintf("setoption name UCI_Elo value %d", elo)); err != nil {
+		return "", err
+	}
+	if err := e.send("setoption name UCI_LimitStrength value true"); err != nil {
+		return "", err
+	}
+	return e.search(fen, ms, func([]string) {})
 }
 
 // search runs one search, passes the fields of each line before bestmove to

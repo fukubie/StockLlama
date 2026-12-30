@@ -109,6 +109,35 @@ func (*failingEngine) Analyse(string, int) (evaluation, error) {
 	return evaluation{}, errors.New("stockfish search timed out")
 }
 
+func (e *failingEngine) LimitedMove(fen string, ms, _ int) (string, error) {
+	_, err := e.Analyse(fen, ms)
+	return "", err
+}
+
+// A search that fails while limited must not leave a limited engine for hints.
+func TestFailedLimitedMoveReplacesEngine(t *testing.T) {
+	old := startEngine
+	t.Cleanup(func() { startEngine = old })
+	failed, fresh := &failingEngine{}, &countEngine{}
+	engines := []searchEngine{failed, fresh}
+	startEngine = func(string, engineOptions) (searchEngine, error) {
+		e := engines[0]
+		engines = engines[1:]
+		return e, nil
+	}
+	a := newApp(t.TempDir())
+	fen := a.game.FEN()
+	if _, err := a.LimitedMove(fen, 1, 1400); err == nil {
+		t.Fatal("search succeeded")
+	}
+	if _, err := a.Analyse(fen, 1); err != nil {
+		t.Fatal(err)
+	}
+	if failed.closed != 1 || a.playEngine != fresh {
+		t.Fatalf("failed engine closed %d times, want 1 and a new engine", failed.closed)
+	}
+}
+
 func TestEngineRestartsAreLogged(t *testing.T) {
 	old := startEngine
 	t.Cleanup(func() { startEngine = old })

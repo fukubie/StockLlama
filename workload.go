@@ -115,6 +115,12 @@ func (a *app) TopMoves(fen string, ms, n int) (moves []string, err error) {
 	return moves, err
 }
 
+// LimitedMove picks a move at about the given rating with the shared play engine.
+func (a *app) LimitedMove(fen string, ms, rating int) (move string, err error) {
+	err = a.withEngine(func(e searchEngine) error { move, err = e.LimitedMove(fen, ms, rating); return err })
+	return move, err
+}
+
 // withEngine runs search with the shared play engine and starts it on first use.
 // Callers must not hold a.mu. a.mu and a.engineMu are never held together.
 func (a *app) withEngine(search func(searchEngine) error) error {
