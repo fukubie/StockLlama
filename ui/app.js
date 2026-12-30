@@ -596,6 +596,27 @@ function clickSquare(sq) {
   selected = legal.some((m) => m.startsWith(sq)) ? sq : "";
   renderSquares();
 }
+// Native modal dialogs make the page inert, but Tab can still move focus to
+// browser chrome at the ends of the dialog. Keep keyboard navigation inside.
+for (const dialog of document.querySelectorAll("dialog")) {
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const controls = [...dialog.querySelectorAll(
+      "button, input, select, textarea, a[href], summary, [tabindex]",
+    )].filter((el) =>
+      !el.disabled && el.tabIndex >= 0 && el.checkVisibility(),
+    );
+    if (!controls.length) return;
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
 function pickPromotion(move) {
   const dialog = $("promotionDialog"),
     position = boardData;
