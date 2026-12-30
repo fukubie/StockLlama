@@ -321,6 +321,69 @@ const path = require("node:path");
     await blockedSound.click();
     assert.equal(await blockedSound.getAttribute("aria-pressed"), "false");
     await blocked.close();
+    // Set the viewport before opening each native dialog (#456).
+    const dialogViewports = [
+      { width: 320, height: 568 },
+      { width: 844, height: 390 },
+    ];
+    const checkMobileDialog = async (selector, controls, trigger) => {
+      const dialog = page.locator(selector);
+      await dialog.waitFor({ state: "visible" });
+      const bounds = await dialog.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          documentFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          dialogFits: el.scrollWidth <= el.clientWidth,
+          inViewport: rect.left >= 0 && rect.right <= innerWidth &&
+            rect.top >= 0 && rect.bottom <= innerHeight,
+        };
+      });
+      assert.equal(bounds.documentFits, true, `${selector} document overflow`);
+      assert.equal(bounds.dialogFits, true, `${selector} horizontal overflow`);
+      assert.equal(bounds.inViewport, true, `${selector} outside viewport`);
+      for (const control of controls) {
+        const element = dialog.locator(control);
+        await element.scrollIntoViewIfNeeded();
+        assert(await element.isVisible(), `${selector} ${control} hidden`);
+        assert(await element.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const d = el.closest("dialog").getBoundingClientRect();
+          return r.left >= d.left && r.right <= d.right &&
+            r.top >= d.top && r.bottom <= d.bottom;
+        }), `${selector} ${control} unreachable`);
+      }
+      const isInside = () => dialog.evaluate((el) => el.contains(document.activeElement));
+      await page.keyboard.press("Tab");
+      assert(await isInside(), `${selector} Tab escaped`);
+      await page.keyboard.press("Shift+Tab");
+      assert(await isInside(), `${selector} Shift+Tab escaped`);
+      // Exercise both ends of the tab order, including native dialog wrapping.
+      const focusable = dialog.locator("button:enabled, input:enabled, select:enabled, summary, [tabindex='0']");
+      const count = await focusable.count();
+      for (let i = 0; i < count + 1; i++) {
+        await page.keyboard.press("Tab");
+        assert(await isInside(), `${selector} focus escaped on Tab ${i}`);
+      }
+      for (let i = 0; i < count + 1; i++) {
+        await page.keyboard.press("Shift+Tab");
+        assert(await isInside(), `${selector} focus escaped on Shift+Tab ${i}`);
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      if (trigger) {
+        const active = await page.evaluate(() => document.activeElement.dataset.square || document.activeElement.id);
+        assert.equal(active, trigger, `${selector} focus not restored`);
+      }
+    };
+    for (const viewport of dialogViewports) {
+      await page.setViewportSize(viewport);
+      await page.locator("#openSettings").click();
+      await checkMobileDialog("#settingsDialog", [
+        "#closeSettings", "#provider", "#engine", "#installEngine",
+        "#settingsForm button[type=submit]",
+      ], "openSettings");
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
     await page.locator("#openSettings").click();
     await page.locator("#settingsDialog").waitFor({ state: "visible" });
     await scanA11y("settings dialog");
@@ -1101,6 +1164,18 @@ const path = require("node:path");
     await page.locator("[data-square=a2].black").waitFor();
     await idle();
     plays.length = 0;
+    for (const viewport of dialogViewports) {
+      await page.setViewportSize(viewport);
+      await page.locator("[data-square=a2]").click();
+      await page.locator("[data-square=a1]").click();
+      await checkMobileDialog("#promotionDialog", [
+        "button[aria-label='Cancel promotion']", "button[aria-label='Promote to queen']",
+        "button[aria-label='Promote to rook']", "button[aria-label='Promote to bishop']",
+        "button[aria-label='Promote to knight']",
+      ], "a1");
+      await assertCancelled("a1");
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
     // Escape puts a dragged pawn back.
     await drag("a2", "a1");
     await promotionDialog.waitFor();
