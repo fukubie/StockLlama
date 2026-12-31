@@ -720,6 +720,25 @@ func TestStylesheet(t *testing.T) {
 		t.Fatal("index.html must link /app.css and have no inline styles")
 	}
 }
+func TestSounds(t *testing.T) {
+	a := newApp(t.TempDir())
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.handler().ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8765"+path, nil))
+		return w
+	}
+	for _, name := range []string{"Move", "Capture", "Check", "GenericNotify"} {
+		w := get("/sounds/" + name + ".mp3")
+		if w.Code != 200 || w.Header().Get("Content-Type") != "audio/mpeg" || !strings.HasPrefix(w.Body.String(), "ID3") {
+			t.Fatalf("%s.mp3 = %d %q", name, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+	for _, path := range []string{"/sounds/Unknown.mp3", "/sounds/", "/sounds/README.md", "/sounds/..%2findex.html"} {
+		if w := get(path); w.Code != 404 {
+			t.Fatalf("%s = %d", path, w.Code)
+		}
+	}
+}
 func TestThemeScript(t *testing.T) {
 	a := newApp(t.TempDir())
 	r := httptest.NewRequest("GET", "http://127.0.0.1:8765/theme.js", nil)

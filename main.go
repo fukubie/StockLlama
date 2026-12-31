@@ -1,10 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,9 @@ var themeScript string
 
 //go:embed ui/app.css
 var stylesheet string
+
+//go:embed ui/sounds/*.mp3
+var soundFiles embed.FS
 
 type job struct {
 	Busy    bool   `json:"busy"`
@@ -515,6 +519,18 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /app.css", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		io.WriteString(w, stylesheet)
+	})
+	mux.HandleFunc("GET /sounds/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		data, err := soundFiles.ReadFile("ui/sounds/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		// Go has no built-in type for mp3.
+		w.Header().Set("Content-Type", "audio/mpeg")
+		// Safari plays audio only from a server that answers range requests.
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
