@@ -664,8 +664,15 @@ function endDrag(e) {
 $("board").onpointerup = endDrag;
 $("board").onpointercancel = endDrag;
 $("board").onlostpointercapture = endDrag;
-let audio,
-  soundOn = true;
+// Each file loads once here. A clone would load it again in Safari, because the server sends no-store.
+const sounds = Object.fromEntries(
+  ["Move", "Capture", "Check", "GenericNotify"].map((name) => [
+    name,
+    new Audio(`./sounds/${name}.mp3`),
+  ]),
+);
+let soundOn = true,
+  waitingSounds = [];
 try {
   soundOn = localStorage.getItem("sound") !== "off";
 } catch {
@@ -675,11 +682,10 @@ $("soundButton").ariaPressed = soundOn;
 $("soundButton").onclick = () => {
   soundOn = !soundOn;
   $("soundButton").ariaPressed = soundOn;
-  if (soundOn) openAudio();
-  else {
-    // Closing also drops a reply sound that is still waiting.
-    audio?.close();
-    audio = undefined;
+  if (!soundOn) {
+    waitingSounds.forEach(clearTimeout);
+    waitingSounds = [];
+    for (const sound of Object.values(sounds)) sound.pause();
   }
   try {
     localStorage.setItem("sound", soundOn ? "on" : "off");
@@ -687,40 +693,25 @@ $("soundButton").onclick = () => {
     // The choice still applies, but only until a reload.
   }
 };
-// Browsers only allow sound after a click or a key press, so call this before the request.
-function openAudio() {
+// One sound per move, with a gap before the next one, and one more when the game ends without checkmate.
+function playSounds(sans, outcome = "*") {
   if (!soundOn) return;
-  try {
-    audio ??= new AudioContext();
-    audio.resume().catch(() => {});
-  } catch {
-    // The game goes on without sound.
-  }
-}
-// One short tone per move, lower and longer for a capture, with a gap before the next one.
-function playSounds(sans) {
-  if (!audio) return;
-  try {
-    sans.forEach((san, i) => {
-      const capture = san.includes("x"),
-        start = audio.currentTime + i * 0.3,
-        end = start + (capture ? 0.2 : 0.08),
-        tone = audio.createOscillator(),
-        volume = audio.createGain();
-      tone.type = "triangle";
-      tone.frequency.value = capture ? 220 : 520;
-      volume.gain.setValueAtTime(0.3, start);
-      volume.gain.exponentialRampToValueAtTime(0.001, end);
-      tone.connect(volume).connect(audio.destination);
-      tone.start(start);
-      tone.stop(end);
-    });
-  } catch {
-    // The game goes on without sound.
-  }
+  const names = sans.map((san) =>
+    /[+#]$/.test(san) ? "Check" : san.includes("x") ? "Capture" : "Move",
+  );
+  if (outcome !== "*" && !sans.at(-1)?.endsWith("#"))
+    names.push("GenericNotify");
+  names.forEach((name, i) =>
+    waitingSounds.push(
+      setTimeout(() => {
+        sounds[name].currentTime = 0;
+        // The game goes on when the browser blocks the sound.
+        sounds[name].play().catch(() => {});
+      }, i * 400),
+    ),
+  );
 }
 async function sendMove(move) {
-  openAudio();
   const before = playedMoves().length;
   boardData =
     mode === "play"
@@ -729,7 +720,10 @@ async function sendMove(move) {
   if (boardData.solution) boardData.message += " Play " + boardData.solution;
   drawBoard(mode === "play" ? moveSentence() : "");
   if (mode === "play")
-    playSounds(boardData.history.slice(before).map((m) => m.san));
+    playSounds(
+      boardData.history.slice(before).map((m) => m.san),
+      boardData.outcome,
+    );
   else if (boardData.correct) playSounds([boardData.solution]);
   $("move").value = "";
 }
@@ -922,7 +916,6 @@ $("moveForm").onsubmit = (e) => {
 };
 $("newGame").onclick = () =>
   action(async () => {
-    openAudio();
     boardData = await api("play", { reset: true, color: $("color").value });
     replies = [];
     drawBoard(moveSentence());
