@@ -150,6 +150,7 @@ Set `STOCKLLAMA_LIVE_TEST=1` to include a live username import
 Read [the contributing guide](CONTRIBUTING.md)
 Source uses [GPLv3 or later](LICENSE)
 The chess library is [notnil chess](https://github.com/notnil/chess) under MIT
+The [sounds](ui/sounds/README.md) are by [Enigmahack](https://github.com/Enigmahack) from [Lichess](https://github.com/lichess-org/lila) under AGPLv3 or later
 Downloaded Stockfish binaries retain their GPL license
 Engines and model weights are stored locally and ignored by Git
 
