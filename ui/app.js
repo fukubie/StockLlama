@@ -328,15 +328,17 @@ function openRoom() {
   );
   setCoachOpen(true);
   $("chatLog").replaceChildren();
-  $("drillTab").disabled = !profile.puzzle_count;
+  $("modeButton").disabled = !profile.puzzle_count;
   boardData = state.board;
   setModeUI();
   drawBoard();
   window.scrollTo(0, 0);
 }
 function setModeUI() {
-  $("playTab").ariaPressed = mode === "play";
-  $("drillTab").ariaPressed = mode === "drill";
+  const names = ["Sparring", "Tactical practice"];
+  if (mode === "drill") names.reverse();
+  $("modeName").textContent = names[0];
+  $("modeButton").ariaLabel = `${names[0]}, switch to ${names[1]}`;
   $("playControls").hidden = mode !== "play";
   $("drillControls").hidden = mode !== "drill";
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
@@ -919,19 +921,19 @@ $("newGame").onclick = () =>
     drawBoard(moveSentence());
     playSounds(boardData.history.map((m) => m.san));
   });
-$("playTab").onclick = () =>
+// The mode changes only after the request, so a failed one leaves the word and the board as they were.
+$("modeButton").onclick = () =>
   action(async () => {
-    mode = "play";
-    state = await api("state");
-    boardData = state.board;
+    if (mode === "play") {
+      boardData = await api("drill", { index: drillIndex });
+      mode = "drill";
+    } else {
+      state = await api("state");
+      boardData = state.board;
+      mode = "play";
+    }
     setModeUI();
     drawBoard();
-  });
-$("drillTab").onclick = () =>
-  action(async () => {
-    mode = "drill";
-    setModeUI();
-    await loadDrill();
   });
 $("nextDrill").onclick = () =>
   action(async () => {
