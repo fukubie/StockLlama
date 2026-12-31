@@ -6,9 +6,7 @@ function setTheme(light) {
   else delete root.dataset.theme;
   document.querySelector("meta[name=theme-color]").content =
     getComputedStyle(root).getPropertyValue("--bg");
-  const next = light ? "Dark" : "Light";
-  $("themeButton").textContent = next;
-  $("themeButton").ariaLabel = `Switch to ${next.toLowerCase()} theme`;
+  $("themeButton").ariaLabel = `Switch to ${light ? "dark" : "light"} theme`;
 }
 setTheme(document.documentElement.dataset.theme === "light");
 $("themeButton").onclick = () => {

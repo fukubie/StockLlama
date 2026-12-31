@@ -223,6 +223,11 @@ const path = require("node:path");
         .querySelector("#engineNote")
         .textContent.includes("Stockfish ready"),
     );
+    // The classes of the icon parts in use, which differ between the two states of a toggle (#448).
+    const shownIcon = (button) =>
+      button
+        .locator("[class]:visible")
+        .evaluateAll((parts) => parts.map((e) => e.getAttribute("class")));
     // The header button switches themes and the choice survives a reload (#390).
     const assertTheme = async (p, theme, color, name) => {
       assert.deepEqual(
@@ -232,7 +237,12 @@ const path = require("node:path");
         ]),
         [theme, color],
       );
-      await p.getByRole("button", { name, exact: true }).waitFor();
+      const button = p.getByRole("button", { name, exact: true });
+      await button.waitFor();
+      // The icon is the theme the button switches to (#448).
+      assert.deepEqual(await shownIcon(button), [
+        theme === "dark" ? "sun" : "moon",
+      ]);
     };
     // Hold app.js until the initial theme can be checked, before the main script runs (#405).
     const assertBeforeApp = async (p, theme) => {
@@ -303,6 +313,7 @@ const path = require("node:path");
     assert.equal(await blockedSound.getAttribute("aria-pressed"), "true");
     await blockedSound.click();
     assert.equal(await blockedSound.getAttribute("aria-pressed"), "false");
+    assert.deepEqual(await shownIcon(blockedSound), ["off"]);
     await blocked.close();
     // Set the viewport before opening each native dialog (#456).
     const dialogViewports = [
@@ -775,7 +786,7 @@ const path = require("node:path");
       width: "3px",
       offset: "2px",
     });
-    assert.deepEqual(await ringAfterTab("#openSettings"), {
+    assert.deepEqual(await ringAfterTab("#soundButton"), {
       square: true,
       visible: true,
       style: "solid",
@@ -873,8 +884,8 @@ const path = require("node:path");
         () =>
           document.activeElement.dataset.square || document.activeElement.id,
       );
-    // Settings is the last control in the header, just before the board (#267).
-    await page.locator("#openSettings").focus();
+    // The sound icon is the last control in the header, just before the board (#267, #448).
+    await page.locator("#soundButton").focus();
     await press("Tab");
     const entered = await focused();
     assert.match(entered, /^[a-h][1-8]$/);
@@ -883,7 +894,7 @@ const path = require("node:path");
     await press("Shift+Tab");
     assert.equal(await focused(), entered);
     await press("Shift+Tab");
-    assert.equal(await focused(), "openSettings");
+    assert.equal(await focused(), "soundButton");
     await press("Tab");
     assert.equal(await focused(), entered);
     // Eight steps each way reach the corner and stop at the edges.
@@ -1682,7 +1693,14 @@ const path = require("node:path");
     assert.equal((await heard()).length, 1);
     // The Sound button works from the keyboard, at once, and the choice survives a reload (#436).
     const soundButton = page.getByRole("button", { name: "Sound", exact: true });
-    const soundPressed = () => soundButton.getAttribute("aria-pressed");
+    const soundPressed = async () => {
+      const pressed = await soundButton.getAttribute("aria-pressed");
+      // The icon shows the state without colour (#448).
+      assert.deepEqual(await shownIcon(soundButton), [
+        pressed === "true" ? "on" : "off",
+      ]);
+      return pressed;
+    };
     const reopen = async () => {
       await page.reload();
       await page.waitForFunction(() => state?.profile);
