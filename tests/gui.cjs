@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData:writable, api, clickSquare, drawBoard, openRoom, playSounds, played, replies, sounds, state */
+/* global boardData:writable, api, clickSquare, drawBoard, openRoom, playSounds, played, profile, replies, sounds, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -174,8 +174,7 @@ const path = require("node:path");
     const roomControls = [
       "#back",
       "#playerTitle",
-      "#playTab",
-      "#drillTab",
+      "#modeButton",
       "#export",
       "#toggleCoach",
     ];
@@ -676,7 +675,7 @@ const path = require("node:path");
       const header = await page.evaluate(() => {
         const boxes = [
           ...document.querySelectorAll(
-            ".brand, #back, #playerTitle, .tabs button, #export, header button",
+            ".brand, #playerTitle, header button",
           ),
         ].map((e) => e.getBoundingClientRect());
         return {
@@ -1346,13 +1345,13 @@ const path = require("node:path");
     await page.unroute("**/api/play");
     // Changing mode and loading a player clear them too, and drop replies still on their way.
     heldHints = [undone, undoneAgain];
-    await page.locator("#drillTab").click();
+    await page.locator("#modeButton").click();
     await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     assert.deepEqual(await kept(), []);
     await held(3);
     await releaseHints();
     assert.deepEqual(await kept(), []); // a drill is not a game
-    await page.locator("#playTab").click();
+    await page.locator("#modeButton").click();
     await page.waitForFunction(() => replies[6]);
     heldHints = [];
     await page.evaluate(() => openRoom());
@@ -1522,12 +1521,12 @@ const path = require("node:path");
     await assertList();
     // Practice hides the list, and coming back shows the latest position.
     await listed.first().click();
-    await page.locator("#drillTab").click();
+    await page.locator("#modeButton").click();
     await page.waitForFunction(
       () => !boardData.history && !document.body.hasAttribute("aria-busy"),
     );
     assert.equal(await page.locator("#moves").isVisible(), false);
-    await page.locator("#playTab").click();
+    await page.locator("#modeButton").click();
     await page.waitForFunction(
       () => boardData.history && !document.body.hasAttribute("aria-busy"),
     );
@@ -1754,13 +1753,58 @@ const path = require("node:path");
     await page.reload();
     await page.waitForFunction(() => state?.profile);
     await page.evaluate(() => openRoom());
-    const pressed = () =>
-      page
-        .locator(".tabs button")
-        .evaluateAll((tabs) => tabs.map((b) => b.getAttribute("aria-pressed")));
-    assert.deepEqual(await pressed(), ["true", "false"]);
-    await page.locator("#drillTab").click();
-    assert.deepEqual(await pressed(), ["false", "true"]);
+    // One button names the mode on the board and switches to the other one (#449).
+    const modeButton = page.locator("#modeButton");
+    const headerSize = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("header, header button")].map((e) => {
+          const { x, y, width, height } = e.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+      );
+    const assertMode = async (word, other) => {
+      assert.equal((await modeButton.innerText()).trim(), word);
+      await page
+        .getByRole("button", { name: `${word}, switch to ${other}`, exact: true })
+        .waitFor();
+      const drill = word === "Tactical practice";
+      assert.equal(await page.locator("#drillControls").isVisible(), drill);
+      assert.equal(await page.locator("#playControls").isVisible(), !drill);
+      assert.equal(await page.evaluate(() => !boardData.history), drill);
+    };
+    const sparring = ["Sparring", "Tactical practice"];
+    const practice = ["Tactical practice", "Sparring"];
+    // A failed request leaves the word, the controls and the board as they were.
+    const failSwitch = async (path, ...words) => {
+      await page.route(path, (route) =>
+        route.fulfill({ status: 500, json: { error: "Switch failed" } }),
+      );
+      await modeButton.click();
+      await page.locator("#toast", { hasText: "Switch failed" }).waitFor();
+      await idle();
+      await assertMode(...words);
+      await page.unroute(path);
+    };
+    await assertMode(...sparring);
+    const sparringHeader = await headerSize();
+    await failSwitch("**/api/drill", ...sparring);
+    await modeButton.press("Enter");
+    await idle();
+    await assertMode(...practice);
+    assert.deepEqual(await headerSize(), sparringHeader);
+    await failSwitch("**/api/state", ...practice);
+    await modeButton.press("Space");
+    await idle();
+    await assertMode(...sparring);
+    // Without practice positions there is nothing to switch to.
+    for (const count of [0, await page.evaluate(() => profile.puzzle_count)]) {
+      await page.evaluate((n) => {
+        state.profile.puzzle_count = n;
+        openRoom();
+      }, count);
+      assert.equal(await modeButton.isDisabled(), count === 0);
+    }
+    await modeButton.click();
     // Practice was opened before, so the text alone does not show that the new reply has arrived.
     await page.waitForFunction(
       () =>
@@ -1907,7 +1951,7 @@ const path = require("node:path");
       await page.locator("#move").fill(drill.best_move);
       await page.locator("#moveButton").click();
     };
-    await page.locator("#drillTab").click();
+    await page.locator("#modeButton").click();
     await drillShows("1 / 3 · 1 solved · ");
     const otherMove = await page.evaluate(
       (best) => boardData.legal.find((m) => m !== best),
@@ -2026,7 +2070,7 @@ const path = require("node:path");
       [new URL(page.url()).origin],
     );
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),
