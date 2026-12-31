@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData:writable, api, clickSquare, drawBoard, openRoom, replies, sounds, state */
+/* global boardData:writable, api, clickSquare, drawBoard, openRoom, playSounds, played, replies, sounds, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -80,35 +80,18 @@ const path = require("node:path");
         }
       }
     });
-    // Record the tones instead of playing them. Other pages in this suite keep the real AudioContext (#435).
+    // Record each sound and still play it (#453).
     await page.addInitScript(() => {
-      window.sounds = [];
-      window.AudioContext = class {
-        currentTime = 0;
-        resume() {
-          return Promise.reject(Error("blocked"));
-        }
-        createGain() {
-          const gain = {
-            setValueAtTime() {},
-            exponentialRampToValueAtTime() {},
-          };
-          return { gain, connect() {} };
-        }
-        createOscillator() {
-          const frequency = {};
-          return {
-            frequency,
-            connect: (node) => node,
-            start: (at) => sounds.push({ pitch: frequency.value, at }),
-            stop() {},
-          };
-        }
-        close() {
-          sounds.length = 0; // a closed context drops what is still waiting
-          return Promise.resolve();
-        }
+      window.played = [];
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        played.push(this.src.match(/(\w+)\.mp3$/)[1]);
+        return play.call(this);
       };
+    });
+    const soundRequests = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith(".mp3")) soundRequests.push(r.url());
     });
     await page.goto(process.env.STOCKLLAMA_URL || "http://127.0.0.1:8765");
     originalSettings = await page.evaluate(() =>
@@ -1635,17 +1618,25 @@ const path = require("node:path");
       assert.equal(await announced(), text);
       await page.unroute("**/api/play");
     }
-    // A move and a capture sound different, and the reply sounds after the move (#435).
-    const heard = () => page.evaluate(() => sounds.splice(0));
+    // Moves, captures and checks sound different, and the reply sounds after the move (#435, #453).
+    const heard = async () => {
+      await page.waitForTimeout(1200); // up to three sounds, 400 ms apart
+      return page.evaluate(() => played.splice(0));
+    };
     await page.locator("#color").selectOption("white");
     await newGame(page);
     await heard();
-    const playMocked = async (...sans) => {
+    const soundsLoaded = soundRequests.length;
+    const playMocked = async (sans, outcome = "*") => {
       await page.route("**/api/play", async (route) => {
         const r = await route.fetch({ postData: { reset: true } });
         return route.fulfill({
           response: r,
-          json: { ...(await r.json()), history: sans.map((san) => ({ san })) },
+          json: {
+            ...(await r.json()),
+            outcome,
+            history: sans.map((san) => ({ san })),
+          },
         });
       });
       await page.locator("#move").fill("e4");
@@ -1659,18 +1650,18 @@ const path = require("node:path");
       await page.unroute("**/api/play");
       return heard();
     };
-    const [move, reply] = await playMocked("e4", "d5");
-    assert.equal(move.pitch, reply.pitch);
-    assert(reply.at > move.at);
-    const [capture, castle, ...others] = await playMocked(
-      "e4",
-      "d5",
-      "exd5",
-      "O-O",
-    );
-    assert.notEqual(capture.pitch, move.pitch);
-    assert.equal(castle.pitch, move.pitch);
-    assert.deepEqual(others, []);
+    for (const [sans, outcome, names] of [
+      [["e4", "d5"], "*", ["Move", "Move"]],
+      [["exd5", "O-O"], "*", ["Capture", "Move"]],
+      [["Bb5+", "Qxe2+"], "*", ["Check", "Check"]],
+      [["a3", "Qxf2#"], "0-1", ["Move", "Check"]],
+      [["Kxa2"], "1/2-1/2", ["Capture", "GenericNotify"]],
+    ]) {
+      await newGame(page);
+      assert.deepEqual(await playMocked(sans, outcome), names);
+    }
+    // The files load once per page, not once per move, and only from the app.
+    assert.equal(soundRequests.length, soundsLoaded);
     // A new game, a rejected move, an earlier position and an undo are silent.
     await newGame(page);
     await page.locator("#move").fill("e5");
@@ -1701,7 +1692,6 @@ const path = require("node:path");
     assert.equal(await soundPressed(), "true");
     await page.locator("#color").selectOption("white");
     await newGame(page);
-    await playText("e4");
     await soundButton.press("Enter");
     assert.equal(await soundPressed(), "false");
     assert.deepEqual(await heard(), []);
@@ -1718,11 +1708,25 @@ const path = require("node:path");
     assert.equal((await heard()).length, 2);
     await reopen();
     assert.equal(await soundPressed(), "true");
-    // Without Web Audio the game goes on.
+    // Turning sounds off stops the current sound and drops the waiting ones, also when turned on again.
+    assert.deepEqual(
+      await page.evaluate(async () => {
+        const button = document.querySelector("#soundButton");
+        await sounds.GenericNotify.play();
+        playSounds(["e4", "d5"]);
+        button.click();
+        button.click();
+        return sounds.GenericNotify.paused;
+      }),
+      true,
+    );
+    assert.deepEqual(await heard(), ["GenericNotify"]);
+    // Blocked autoplay causes no page error.
     await page.reload();
     await page.waitForFunction(() => state?.profile);
     await page.evaluate(() => {
-      window.AudioContext = undefined;
+      HTMLMediaElement.prototype.play = () =>
+        Promise.reject(new DOMException("Blocked", "NotAllowedError"));
       openRoom();
     });
     await page.locator("#color").selectOption("white");
@@ -1901,10 +1905,13 @@ const path = require("node:path");
     await solveDrill();
     await drillShows("1 / 3 · 2 solved · ");
     const solution = await page.evaluate(() => boardData.solution);
-    assert.deepEqual(
-      (await heard()).map((s) => s.pitch),
-      [(solution.includes("x") ? capture : move).pitch],
-    );
+    assert.deepEqual(await heard(), [
+      /[+#]$/.test(solution)
+        ? "Check"
+        : solution.includes("x")
+          ? "Capture"
+          : "Move",
+    ]);
     // The solved position stays on the board, without a hint or another move, until the next drill (#426).
     const solvedBoard = () =>
       page.evaluate(() => ({
@@ -1996,6 +2003,10 @@ const path = require("node:path");
     assert(percentages.every((p) => p >= 0 && p <= 100));
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
+    assert.deepEqual(
+      [...new Set(soundRequests.map((url) => new URL(url).origin))],
+      [new URL(page.url()).origin],
+    );
     console.log(
       "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
