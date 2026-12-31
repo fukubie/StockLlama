@@ -186,6 +186,55 @@ const path = require("node:path");
         assert.equal(await page.locator("header " + id).isVisible(), true);
     };
     await assertHeader(false);
+    // The header fits every width without overlaps, and its buttons are easy to tap on small screens (#450).
+    const assertHeaderFits = async (view) => {
+      for (const width of [320, 390, 768, 1024, 1280, 1920]) {
+        const where = `${view} at ${width}px`;
+        await page.setViewportSize({ width, height: 900 });
+        const header = await page.evaluate(() => {
+          const boxes = [
+            ...document.querySelectorAll(".brand, #playerTitle, header button"),
+          ]
+            .filter((e) => e.checkVisibility())
+            .map((e) => e.getBoundingClientRect());
+          return {
+            oneRow:
+              Math.max(...boxes.map((b) => b.top)) <
+              Math.min(...boxes.map((b) => b.bottom)),
+            fits:
+              document.documentElement.scrollWidth <= innerWidth &&
+              boxes.every((b) => b.left >= 0 && b.right <= innerWidth),
+            overlaps: boxes.some((a, i) =>
+              boxes
+                .slice(i + 1)
+                .some(
+                  (b) =>
+                    a.left < b.right &&
+                    b.left < a.right &&
+                    a.top < b.bottom &&
+                    b.top < a.bottom,
+                ),
+            ),
+            buttonHeight: Math.min(
+              ...[...document.querySelectorAll("header button")]
+                .filter((e) => e.checkVisibility())
+                .map((e) => e.getBoundingClientRect().height),
+            ),
+            nameWidth: document.querySelector("#playerTitle").clientWidth,
+          };
+        });
+        assert.equal(header.fits, true, `the header fits, ${where}`);
+        assert.equal(header.overlaps, false, `nothing overlaps, ${where}`);
+        if (view === "room")
+          assert(header.nameWidth >= 70, `the name is readable, ${where}`);
+        if (width >= 1024)
+          assert.equal(header.oneRow, true, `one header row, ${where}`);
+        if (width <= 760)
+          assert(header.buttonHeight >= 44, `buttons are 44px high, ${where}`);
+      }
+      await page.setViewportSize({ width: 1200, height: 900 });
+    };
+    await assertHeaderFits("home");
     // An older installed release shows the update note and the Update label; a matching or empty one keeps today's text.
     for (const [release, note, label] of [
       [
@@ -670,30 +719,7 @@ const path = require("node:path");
       openRoom();
       return name;
     });
-    for (const width of [1280, 1024, 800, 390, 320]) {
-      await page.setViewportSize({ width, height: 900 });
-      const header = await page.evaluate(() => {
-        const boxes = [
-          ...document.querySelectorAll(
-            ".brand, #playerTitle, header button",
-          ),
-        ].map((e) => e.getBoundingClientRect());
-        return {
-          oneRow:
-            Math.max(...boxes.map((b) => b.top)) <
-            Math.min(...boxes.map((b) => b.bottom)),
-          fits:
-            document.documentElement.scrollWidth <= innerWidth &&
-            boxes.every((b) => b.left >= 0 && b.right <= innerWidth),
-          nameWidth: document.querySelector("#playerTitle").clientWidth,
-        };
-      });
-      assert.equal(header.fits, true, `header fits at ${width}px`);
-      assert(header.nameWidth >= 70, `player name is readable at ${width}px`);
-      if (width >= 1024)
-        assert.equal(header.oneRow, true, `one header row at ${width}px`);
-    }
-    await page.setViewportSize({ width: 1200, height: 900 });
+    await assertHeaderFits("room");
     await page.evaluate((name) => {
       state.profile.username = name;
       openRoom();

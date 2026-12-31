@@ -17,9 +17,9 @@ button:disabled{opacity:.55;cursor:wait}
 .between{justify-content:space-between}
 header{border-bottom:1px solid var(--border);padding:var(--space-2) max(var(--space-4),calc((100vw - 1080px)/2));display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1)}
 header button{font-size:13px;padding:7px 10px;white-space:nowrap}
-header svg{display:block;margin:auto;width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header svg{display:block;width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #openSettings{margin-left:auto}
-#modeButton{display:flex;align-items:center;gap:var(--space-1)}
+#modeButton{display:flex;align-items:center;justify-content:center;gap:var(--space-1)}
 /* The hidden copy of the longest word keeps the button the same width in both modes. */
 #modeName:after{content:"Tactical practice";display:block;height:0;visibility:hidden}
 .icons{display:flex;gap:var(--space-1)}
@@ -104,8 +104,11 @@ details{margin-top:14px}
 #moveList button:hover{border-color:var(--accent)}
 #moveList [aria-current]{background:var(--surface-2);border-color:var(--accent)}
 #viewNote{min-height:20px;margin:var(--space-1) 0 0}
-@media(max-width:1000px){header{padding-left:var(--space-2);padding-right:var(--space-2)}header button{padding:7px 6px}}
-@media(max-width:760px){header button{padding:9px 8px}.player-title{white-space:normal;overflow-wrap:anywhere}main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
+/* Below desktop the name fills the first row. On phones the mode button fills the second, so Settings and the icons get a third. The narrowest phones give the name its own row and shrink the brand to fit. */
+@media(max-width:1000px){header{padding-left:var(--space-2);padding-right:var(--space-2)}header button{min-height:44px;padding:0 8px}.player-title{flex-basis:calc(100% - 260px);white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:560px){#modeButton{flex:1 1 calc(100% - 190px)}}
+@media(max-width:360px){.brand{font-size:17px}.player-title{flex-basis:100%}}
+@media(max-width:760px){main{padding-top:26px}.workspace{grid-template-columns:1fr}.entry{margin-top:15px}.square{font-size:clamp(25px,8vw,46px)}.panel{padding:20px}.settings-grid{display:block}.settings-grid>div{margin-bottom:15px}.entry .row .primary{width:100%}}
 button{transition:background .15s,border-color .15s}
 .coach-panel{position:sticky;top:20px}
 #leaksTitle{margin-top:20px}
