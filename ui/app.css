@@ -163,3 +163,16 @@ body:has(#room:not([hidden])) main{flex:1;min-height:0;width:100%;max-width:none
 .cloud-note{margin-top:var(--space-2);margin-bottom:0}
 .regular{font-weight:400}
 .divider-tight{margin:0 0 15px}
+
+/* The home page fills wide windows: the introduction and the fetch card on one side, the other tools beside them (#455).
+   One column on tablets, and the column widths stay under a comfortable measure at 1280px and up. */
+@media(min-width:761px){#home.entry{max-width:860px}}
+@media(min-width:1001px){
+body:has(#home:not([hidden])) header{padding-left:max(var(--space-4),calc((100vw - 1280px)/2 + var(--space-4)));padding-right:max(var(--space-4),calc((100vw - 1280px)/2 + var(--space-4)))}
+body:has(#home:not([hidden])) main{max-width:1280px}
+#home.entry{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:40px;align-items:start}
+/* The columns already separate the two sides, so the rule before the tools is only needed in one column. */
+#home .entry-tools>.divider:first-child{display:none}
+#home>.footer{grid-column:1/-1}
+#home .entry-main>p,#home .entry-tools>p{max-width:66ch}
+}

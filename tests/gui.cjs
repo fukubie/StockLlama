@@ -115,6 +115,51 @@ const path = require("node:path");
         .evaluateAll((all) => all.map((e) => e.id)),
       ["site", "username", "learnButton"],
     );
+    // The home page fills a wide window with two columns, keeps one on tablets and phones,
+    // and the status, progress and Cancel controls stay under the fetch card (#455).
+    for (const width of [320, 390, 768, 1024, 1920]) {
+      const where = `the home page at ${width}px`;
+      await page.setViewportSize({ width, height: 900 });
+      const home = await page.evaluate(() => {
+        const card = document.querySelector("#learnForm").closest(".panel");
+        const cardBox = card.getBoundingClientRect();
+        const toolsBox = document
+          .querySelector(".entry-tools")
+          .getBoundingClientRect();
+        const main = document.querySelector(".entry-main");
+        return {
+          scrolls: document.documentElement.scrollWidth > innerWidth,
+          width: document.querySelector("#home").getBoundingClientRect().width,
+          beside: toolsBox.left >= cardBox.right - 1,
+          fits: cardBox.left >= 0 && toolsBox.right <= innerWidth + 0.5,
+          controlsByCard: ["homeStatus", "progress", "cancelButton"].every(
+            (id) => main.contains(document.getElementById(id)),
+          ),
+          mainAction: [...card.querySelectorAll(".primary")].filter((b) =>
+            b.checkVisibility(),
+          ).length,
+        };
+      });
+      assert.equal(home.scrolls, false, `${where}: no sideways scroll`);
+      assert.equal(home.fits, true, `${where}: the content fits`);
+      assert.equal(
+        home.controlsByCard,
+        true,
+        `${where}: the status and Cancel controls stay by the card`,
+      );
+      assert.equal(home.mainAction, 1, `${where}: the card holds one action`);
+      assert.equal(
+        home.beside,
+        width >= 1001,
+        `${where}: the tools sit ${width >= 1001 ? "beside" : "under"} the card`,
+      );
+      if (width === 1920)
+        assert(
+          home.width >= width * 0.6,
+          `${where}: the content uses ${home.width}px of the window`,
+        );
+    }
+    await page.setViewportSize({ width: 1200, height: 900 });
     for (const id of ["#otherSite", "#otherUsername"])
       assert.equal(
         await page.locator(id).evaluate((e) => e.form?.id),
@@ -2169,7 +2214,7 @@ const path = require("node:path");
       [new URL(page.url()).origin],
     );
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, wait bar, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: wide home layout, settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, wait bar, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),
