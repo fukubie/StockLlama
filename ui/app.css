@@ -51,6 +51,14 @@ input,select{border:1px solid var(--border-control);background:var(--surface);bo
 .status{margin:var(--space-3) 0;min-height:24px;color:var(--accent);white-space:pre-wrap}
 .error{color:var(--danger)}
 .progress{width:100%;accent-color:var(--accent);height:7px}
+/* The native bar hides its filled part in the dark theme when it is this thin. */
+#waitBar{position:fixed;top:0;left:0;z-index:5;width:100%;height:4px;appearance:none;border:0;background:transparent}
+#waitBar::-webkit-progress-bar{background:transparent}
+#waitBar::-webkit-progress-value{background:var(--accent)}
+#waitBar::-moz-progress-bar{background:var(--accent)}
+/* It ends above the text of the header buttons, so it never covers a label. */
+#waitPercent{position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:5;padding:0 6px;border-radius:0 0 var(--radius) var(--radius);background:var(--surface-2);font-size:11px;line-height:14px;pointer-events:none}
+#waitBar[hidden]+#waitPercent{display:none}
 .workspace{display:grid;grid-template-columns:minmax(320px,510px) 1fr;gap:28px;align-items:start}
 .board{position:relative;width:100%;aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border-radius:4px;box-shadow:0 6px 24px var(--board-shadow);overflow:hidden;touch-action:none}
 .square{position:relative;border:0;border-radius:0;padding:0;display:flex;justify-content:center;align-items:center;font:clamp(23px,4.9vw,46px)/1 "Segoe UI Symbol","Apple Symbols",serif;aspect-ratio:1;min-width:0;transition:none}
