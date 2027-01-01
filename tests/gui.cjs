@@ -2076,6 +2076,79 @@ const path = require("node:path");
         fullPage: true,
       });
     }
+    // One bar covers the first load, home and the room (#458). The clock is paused, so only runFor moves the bar.
+    const slow = await browser.newPage({
+      viewport: { width: 1200, height: 900 },
+    });
+    slow.on("pageerror", (e) => errors.push(e.message));
+    await slow.clock.install({ time: 0 });
+    await slow.clock.pauseAt(1000);
+    const waitBar = slow.locator("#waitBar");
+    const layout = () =>
+      slow.evaluate(() =>
+        ["header", "main"].map((e) =>
+          JSON.stringify(document.querySelector(e).getBoundingClientRect()),
+        ),
+      );
+    // Holds the request that start makes, runs during, then lets the request finish.
+    const holdRequest = async (path, start, during, failure) => {
+      let release;
+      const held = new Promise((r) => (release = r));
+      await slow.route(path, async (route) => {
+        await held;
+        return failure ? route.fulfill(failure) : route.continue();
+      });
+      await Promise.all([slow.waitForRequest(path), start()]);
+      await during();
+      release();
+      await slow.waitForFunction(
+        () => !document.body.hasAttribute("aria-busy"),
+      );
+      await slow.unroute(path);
+    };
+    const assertSlow = async (path, start, failure) => {
+      const during = async () => {
+        const before = await layout();
+        await slow.clock.runFor(199);
+        assert.equal(await waitBar.isVisible(), false);
+        await slow.clock.runFor(1);
+        assert.equal(await waitBar.isVisible(), true);
+        let last = 0;
+        for (let i = 0; i < 20; i++) {
+          const value = await waitBar.evaluate((e) => e.value);
+          assert(value > last && value < 90, `${path}: ${last} to ${value}`);
+          last = value;
+          await slow.clock.runFor(1000);
+        }
+        assert.deepEqual(await layout(), before);
+        // It has a name, and a fixed text in place of each percent.
+        const named = slow.getByRole("progressbar", { name: "Loading" });
+        assert.equal(await named.count(), 1);
+        assert.equal(
+          await named.getAttribute("aria-valuetext"),
+          "Please wait",
+        );
+        assert.equal(await slow.locator("[aria-live] #waitBar").count(), 0);
+      };
+      await holdRequest(path, start, during, failure);
+      assert.equal(await waitBar.evaluate((e) => e.value), 100);
+      await slow.clock.runFor(200);
+      assert.equal(await waitBar.isVisible(), false);
+    };
+    const failure = { status: 500, json: { error: "Request failed" } };
+    await assertSlow("**/api/state", () => slow.goto(page.url()));
+    const load = () => slow.locator("#loadButton").click();
+    await assertSlow("**/api/load", load, failure);
+    await assertSlow("**/api/load", load);
+    await slow.locator("#room").waitFor();
+    const switchMode = () => slow.locator("#modeButton").click();
+    await assertSlow("**/api/drill", switchMode, failure);
+    // A fast request never shows the bar, also after it is done.
+    await holdRequest("**/api/drill", switchMode, () => slow.clock.runFor(199));
+    assert.equal(await waitBar.isVisible(), false);
+    await slow.clock.runFor(1000);
+    assert.equal(await waitBar.isVisible(), false);
+    await slow.close();
     // Remove the saved player from the home list.
     await page.locator("#back").click();
     await page.locator("#saved").selectOption("practicepartner");
@@ -2096,7 +2169,7 @@ const path = require("node:path");
       [new URL(page.url()).origin],
     );
     console.log(
-      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, wait bar, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

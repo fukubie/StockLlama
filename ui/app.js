@@ -36,7 +36,8 @@ let state,
   sampleSite,
   hintVersion = 0,
   replies = [], // coach text of the current game, indexed by history length
-  toastTimer;
+  toastTimer,
+  waitTimer;
 const pieceNames = {
   k: "king",
   q: "queen",
@@ -82,9 +83,28 @@ function toast(text, error = false, ms = 6000) {
   $("toast").hidden = false;
   toastTimer = setTimeout(() => ($("toast").hidden = true), ms);
 }
+// Most requests do not report progress, so the percentage is an estimate.
+// It slows down towards 90% and reaches 100% when the work is done.
+function startWait() {
+  const bar = $("waitBar");
+  clearInterval(waitTimer);
+  bar.hidden = true;
+  bar.value = 0;
+  // The first step is also what shows the bar, so a quick request never does.
+  waitTimer = setInterval(() => {
+    bar.hidden = false;
+    bar.value += (90 - bar.value) * 0.05;
+  }, 200);
+}
+function endWait() {
+  clearInterval(waitTimer);
+  $("waitBar").value = 100;
+  waitTimer = setTimeout(() => ($("waitBar").hidden = true), 200);
+}
 async function action(fn) {
   if (busy) return;
   busy = true;
+  startWait();
   document.body.setAttribute("aria-busy", "true");
   for (const id of [
     "learnButton",
@@ -102,6 +122,7 @@ async function action(fn) {
     toast(e.message, true);
   } finally {
     busy = false;
+    endWait();
     document.body.removeAttribute("aria-busy");
     for (const id of [
       "learnButton",
@@ -957,8 +978,7 @@ $("export").onclick = () =>
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-refresh()
-  .then(() => {
-    if (state.job.busy) action(waitForJob);
-  })
-  .catch((e) => toast(e.message, true));
+action(async () => {
+  await refresh();
+  if (state.job.busy) await waitForJob();
+});
