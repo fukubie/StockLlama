@@ -1430,7 +1430,6 @@ const path = require("node:path");
     await page.locator("#modeButton").click();
     await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     assert.deepEqual(await kept(), []);
-    await held(3);
     await releaseHints();
     assert.deepEqual(await kept(), []); // a drill is not a game
     await page.locator("#modeButton").click();
@@ -2035,10 +2034,55 @@ const path = require("node:path");
     await idle();
     await page.unroute("**/api/drill");
     await openFirstDrill();
-    // Hint works in practice too, here with the engine's own reply (#433).
+    // Practice names no move until Hint is clicked (#437).
+    const coachText = () => page.locator("#coachText").textContent();
+    const assertNoHint = async () => {
+      await assertNoArrow();
+      assert.equal(await coachText(), "Find the best move or click Hint");
+    };
+    const reopenCoach = async () => {
+      await page.locator("#closeCoach").click();
+      await page.locator("#toggleCoach").click();
+    };
+    await assertNoHint();
+    await reopenCoach();
+    await assertNoHint();
+    // A late reply from an earlier position or from Sparring stays hidden too.
+    for (const [ask, leave] of [
+      [() => hintButton.click(), openFirstDrill],
+      [() => modeButton.click(), () => modeButton.click()],
+    ]) {
+      let release;
+      const gate = new Promise((r) => (release = r));
+      await page.route("**/api/hint", async (route) => {
+        await gate;
+        await route.fulfill({ json: { text: "Play e2e4", move: "e2e4" } });
+      });
+      await Promise.all([page.waitForRequest("**/api/hint"), ask()]);
+      await idle();
+      await leave();
+      await idle();
+      const late = page.waitForResponse("**/api/hint");
+      release();
+      await late;
+      await page.waitForTimeout(100);
+      await assertNoHint();
+      await page.unroute("**/api/hint");
+    }
+    // Hint shows the engine's own reply as text and as an arrow (#433), until the next position.
     await hintButton.click();
     await arrow.waitFor();
     assert.match(await hintText(), /^Play /);
+    assert.equal(await coachText(), await hintText());
+    // Only one of the two is read out.
+    assert.equal(
+      await page.locator("#coachText").getAttribute("aria-live"),
+      "off",
+    );
+    await reopenCoach();
+    assert.equal(await coachText(), await hintText());
+    await openFirstDrill();
+    await assertNoHint();
     await page.locator("#reveal").click();
     await page.waitForFunction(() =>
       document
@@ -2167,6 +2211,8 @@ const path = require("node:path");
     await page.locator("#moveButton").click();
     await page.locator("#workStatus", { hasText: "Try again" }).waitFor();
     await idle();
+    // A wrong move does not reveal the answer (#437).
+    await assertNoHint();
     assert.deepEqual(await heard(), []);
     await solveDrill();
     await drillShows("1 / 3 · 2 solved · ");

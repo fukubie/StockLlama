@@ -371,6 +371,8 @@ function setModeUI() {
   $("drillControls").hidden = mode !== "drill";
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
   $("color").value = boardData.human || "white";
+  // In practice #hintText already reads the hint out, so the coach panel does not repeat it.
+  $("coachText").ariaLive = mode === "drill" ? "off" : "polite";
   viewPly();
   replies = [];
 }
@@ -505,14 +507,14 @@ function replyKeeper() {
 }
 async function updateHint(store = true) {
   if ($("coachPanel").classList.contains("closed")) return;
-  // After a correct drill answer the hint endpoint still sees the original
-  // position, so it would suggest the move that was just played.
-  if (mode === "drill" && boardData.correct) {
-    hintVersion++;
-    $("coachText").textContent = "";
+  const revision = ++hintVersion;
+  // Practice names a move only after Hint is clicked, and not once it is solved.
+  if (mode === "drill") {
+    $("coachText").textContent = boardData.correct
+      ? ""
+      : $("hintText").textContent || "Find the best move or click Hint";
     return;
   }
-  const revision = ++hintVersion;
   $("coachText").textContent = "Finding a reply";
   const keep = replyKeeper();
   try {
@@ -1009,6 +1011,7 @@ $("hint").onclick = async () => {
     if (!move) return toast(text);
     drawArrow(move);
     $("hintText").textContent = text;
+    if (mode === "drill") updateHint();
   } catch (e) {
     toast(e.message, true);
   }

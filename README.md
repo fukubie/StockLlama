@@ -90,6 +90,7 @@ The profile uses the stored games of both accounts and is saved under the first
 
 Stockfish provides offline move recommendations without a language model
 The right panel gives a short reply based on the current position
+In Tactical practice it waits until you click Hint
 Saved mistakes are cited when the position matches
 A single mistake is described as one example rather than a proven weakness
 
