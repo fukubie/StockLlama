@@ -399,6 +399,11 @@ function viewPly(ply = playedMoves().length - 1) {
   }
   selected = "";
   renderSquares();
+  hintPath.removeAttribute("d");
+  $("hintText").textContent = "";
+  // A drawn game can still have legal moves.
+  $("hint").disabled =
+    !shown.legal?.length || (shown.outcome || "*") !== "*";
   $("moves").hidden = !history.length;
   $("viewNote").textContent = latest
     ? ""
@@ -497,7 +502,35 @@ const squares = Array.from({ length: 64 }, (_, i) => {
   b.tabIndex = i ? -1 : 0;
   return b;
 });
-$("board").append(...squares);
+const svgNS = "http://www.w3.org/2000/svg",
+  hintArrow = document.createElementNS(svgNS, "svg"),
+  hintPath = document.createElementNS(svgNS, "path");
+hintArrow.setAttribute("class", "hint-arrow");
+hintArrow.setAttribute("viewBox", "0 0 8 8");
+hintArrow.setAttribute("aria-hidden", "true");
+hintArrow.append(hintPath);
+$("board").append(...squares, hintArrow);
+// The squares are in screen order, so their places already follow the board's orientation.
+function drawArrow(move) {
+  const [from, to] = [move.slice(0, 2), move.slice(2, 4)].map((sq) =>
+      squares.findIndex((b) => b.dataset.square === sq),
+    ),
+    x = from % 8,
+    y = Math.floor(from / 8),
+    dx = (to % 8) - x,
+    dy = Math.floor(to / 8) - y,
+    length = Math.hypot(dx, dy),
+    neck = length - 0.4;
+  // Drawn pointing right from the start square's centre, then turned.
+  hintPath.setAttribute(
+    "d",
+    `M.25-.09H${neck}v-.17L${length} 0 ${neck} .26v-.17H.25Z`,
+  );
+  hintPath.setAttribute(
+    "transform",
+    `translate(${x + 0.5} ${y + 0.5}) rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`,
+  );
+}
 $("board").onclick = (e) => {
   // Firefox fires a click after a drag. Keyboard clicks have no detail.
   if (dragged && e.detail) return;
@@ -933,6 +966,20 @@ $("moveForm").onsubmit = (e) => {
     return;
   }
   if ($("move").value.trim()) action(() => sendMove($("move").value.trim()));
+};
+$("hint").onclick = async () => {
+  // While a move is being sent, the server can already be one position ahead of this board.
+  if (busy) return;
+  const position = shown;
+  try {
+    const { text, move } = await api("hint", { mode, index: drillIndex });
+    if (shown !== position) return;
+    if (!move) return toast(text);
+    drawArrow(move);
+    $("hintText").textContent = text;
+  } catch (e) {
+    toast(e.message, true);
+  }
 };
 $("newGame").onclick = () =>
   action(async () => {

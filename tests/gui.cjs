@@ -1688,6 +1688,90 @@ const path = require("node:path");
     await page.unroute("**/api/play");
     await page.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
     await newGame(page);
+    // Hint draws one arrow for the suggested move, and only on the position it was asked for (#433).
+    const hintButton = page.locator("#hint");
+    const arrow = page.locator(".hint-arrow path[d]");
+    const hintText = () => page.locator("#hintText").textContent();
+    // The squares under both ends, which also shows that the pointer reaches them.
+    const arrowSquares = () =>
+      arrow.evaluate((path) => {
+        const tip = Number(path.getAttribute("d").match(/L(\S+) 0/)[1]);
+        return [0, tip].map((x) => {
+          const p = new DOMPoint(x, 0).matrixTransform(path.getScreenCTM());
+          return document
+            .elementFromPoint(p.x, p.y)
+            .closest(".square").dataset.square;
+        });
+      });
+    const assertNoArrow = async () => {
+      assert.equal(await arrow.count(), 0);
+      assert.equal(await hintText(), "");
+    };
+    let suggestion, hintGate;
+    await page.route("**/api/hint", async (route) => {
+      const json = { text: `Play ${suggestion}`, move: suggestion };
+      await hintGate;
+      await route.fulfill({ json });
+    });
+    for (const [color, move] of [
+      ["black", "g8f6"],
+      ["white", "g1f3"],
+    ]) {
+      suggestion = move;
+      await page.locator("#color").selectOption(color);
+      await page.locator("#newGame").click();
+      await page.waitForFunction(
+        (c) =>
+          boardData.human === c && !document.body.hasAttribute("aria-busy"),
+        color,
+      );
+      await page.locator("#coachText", { hasText: `Play ${move}` }).waitFor();
+      await assertNoArrow();
+      await hintButton.click();
+      await arrow.waitFor();
+      assert.deepEqual(await arrowSquares(), [move.slice(0, 2), move.slice(2)]);
+      assert.equal(await hintText(), `Play ${move}`);
+      await page
+        .locator("#board")
+        .screenshot({ path: `test-results/hint-${color}.png` });
+    }
+    // Selecting a piece keeps the arrow, and dragging the piece under it plays the move.
+    await page.locator("[data-square=g1]").click();
+    assert.equal(await selectedSquares.getAttribute("data-square"), "g1");
+    assert.equal(await arrow.count(), 1);
+    await drag("g1", "f3");
+    await moved(page);
+    await assertNoArrow();
+    // An earlier position clears the arrow and has no hint.
+    await hintButton.click();
+    await arrow.waitFor();
+    await listed.first().click();
+    await assertNoArrow();
+    assert.equal(await hintButton.isDisabled(), true);
+    await listed.last().click();
+    assert.equal(await hintButton.isDisabled(), false);
+    // A late reply draws nothing on an earlier or a newer position.
+    for (const leave of [() => listed.first().click(), () => newGame(page)]) {
+      let release;
+      hintGate = new Promise((r) => (release = r));
+      await Promise.all([
+        page.waitForRequest("**/api/hint"),
+        hintButton.click(),
+      ]);
+      await leave();
+      const late = page.waitForResponse("**/api/hint");
+      release();
+      await late;
+      await page.waitForTimeout(100);
+      await assertNoArrow();
+      if (await listed.count()) await listed.last().click();
+    }
+    // Without a suggestion the reason is shown instead.
+    suggestion = "";
+    await hintButton.click();
+    await page.locator("#toast", { hasText: "Play" }).waitFor();
+    await assertNoArrow();
+    await page.unroute("**/api/hint");
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
       [
@@ -1740,6 +1824,7 @@ const path = require("node:path");
           !document.body.hasAttribute("aria-busy"),
       );
       assert.equal(await announced(), text);
+      assert.equal(await hintButton.isDisabled(), outcome !== "*");
       await page.unroute("**/api/play");
     }
     // Moves, captures and checks sound different, and the reply sounds after the move (#435, #453).
@@ -1949,6 +2034,10 @@ const path = require("node:path");
     await idle();
     await page.unroute("**/api/drill");
     await openFirstDrill();
+    // Hint works in practice too, here with the engine's own reply (#433).
+    await hintButton.click();
+    await arrow.waitFor();
+    assert.match(await hintText(), /^Play /);
     await page.locator("#reveal").click();
     await page.waitForFunction(() =>
       document
@@ -2104,6 +2193,7 @@ const path = require("node:path");
       [drill.best_move.slice(0, 2), drill.best_move.slice(2, 4)].sort(),
     );
     assert.equal(solved.hint, "");
+    assert.equal(await hintButton.isDisabled(), true);
     await page.locator("#move").fill(otherMove);
     await page.locator("#moveButton").click();
     await page.waitForFunction(
