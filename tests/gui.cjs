@@ -2413,6 +2413,7 @@ const path = require("node:path");
       "waitBar",
     );
     await slow.locator("#closeSettings").click();
+    await waitBar.waitFor(); // the close event comes just after the click
     await assertOnlyPercent(30);
     await jobEnds("Ready");
     // A job that already runs when the page opens shows it too.
