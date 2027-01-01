@@ -2073,6 +2073,11 @@ const path = require("node:path");
     await arrow.waitFor();
     assert.match(await hintText(), /^Play /);
     assert.equal(await coachText(), await hintText());
+    // Only one of the two is read out.
+    assert.equal(
+      await page.locator("#coachText").getAttribute("aria-live"),
+      "off",
+    );
     await reopenCoach();
     assert.equal(await coachText(), await hintText());
     await openFirstDrill();

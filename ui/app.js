@@ -368,6 +368,8 @@ function setModeUI() {
   $("drillControls").hidden = mode !== "drill";
   $("moveButton").textContent = mode === "play" ? "Play" : "Check";
   $("color").value = boardData.human || "white";
+  // In practice #hintText already reads the hint out, so the coach panel does not repeat it.
+  $("coachText").ariaLive = mode === "drill" ? "off" : "polite";
   viewPly();
   replies = [];
 }
