@@ -50,7 +50,6 @@ input,select{border:1px solid var(--border-control);background:var(--surface);bo
 .file input{font-size:13px;border:0;padding:5px 0;background:transparent}
 .status{margin:var(--space-3) 0;min-height:24px;color:var(--accent);white-space:pre-wrap}
 .error{color:var(--danger)}
-.progress{width:100%;accent-color:var(--accent);height:7px}
 /* The native bar hides its filled part in the dark theme when it is this thin. */
 #waitBar{position:fixed;top:0;left:0;z-index:5;width:100%;height:4px;appearance:none;border:0;background:transparent}
 #waitBar::-webkit-progress-bar{background:transparent}

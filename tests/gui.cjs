@@ -116,7 +116,7 @@ const path = require("node:path");
       ["site", "username", "learnButton"],
     );
     // The home page fills a wide window with two columns, keeps one on tablets and phones,
-    // and the status, progress and Cancel controls stay under the fetch card (#455).
+    // and the status and Cancel controls stay under the fetch card (#455).
     for (const width of [320, 390, 768, 1024, 1920]) {
       const where = `the home page at ${width}px`;
       await page.setViewportSize({ width, height: 900 });
@@ -132,8 +132,8 @@ const path = require("node:path");
           width: document.querySelector("#home").getBoundingClientRect().width,
           beside: toolsBox.left >= cardBox.right - 1,
           fits: cardBox.left >= 0 && toolsBox.right <= innerWidth + 0.5,
-          controlsByCard: ["homeStatus", "progress", "cancelButton"].every(
-            (id) => main.contains(document.getElementById(id)),
+          controlsByCard: ["homeStatus", "cancelButton"].every((id) =>
+            main.contains(document.getElementById(id)),
           ),
           mainAction: [...card.querySelectorAll(".primary")].filter((b) =>
             b.checkVisibility(),
@@ -524,7 +524,8 @@ const path = require("node:path");
         "Added 3 games (5 stored)",
     );
     assert.deepEqual(syncBody, { site: "lichess", username: "SyncPartner" });
-    assert.equal(await page.locator("#syncButton").isEnabled(), true);
+    // The result shows just before the page reads its state again and enables the buttons.
+    await page.locator("#syncButton:enabled").waitFor();
     // Download games saves the stored PGN of the selected account.
     let pgnRequest;
     await page.route("**/api/games.pgn?*", (route) => {
@@ -575,7 +576,6 @@ const path = require("node:path");
     await page.locator("#username").fill("PracticePartner");
     const checkPreviewError = async (message) => {
       await page.locator("#toast.error", { hasText: message }).waitFor();
-      assert.equal(await page.locator("#progress").isHidden(), true);
       assert.equal(await page.locator("#homeStatus").textContent(), "");
     };
     await page.route(
@@ -685,11 +685,12 @@ const path = require("node:path");
       document.querySelector("#homeStatus").textContent.startsWith("Cancelled"),
     );
     await page.locator("#cancelButton").waitFor({ state: "hidden" });
+    await page.locator("#waitBar").waitFor({ state: "hidden" });
     assert.equal(await page.locator("#room").isVisible(), false);
     assert.equal(await page.locator("#toast.error").isVisible(), false);
     await page.locator("#analyseButton").click();
     await page.locator("#room").waitFor({ state: "visible", timeout: 120000 });
-    assert.equal(await page.locator("#homeStatus").textContent(), "Ready 100%");
+    assert.equal(await page.locator("#homeStatus").textContent(), "Ready");
     assert.equal(await page.locator("#toast").isVisible(), false);
     // A linked account without stored games is named in the room, for longer than a usual toast (#386).
     const warning =
@@ -2333,6 +2334,103 @@ const path = require("node:path");
     assert.equal(await waitBar.isVisible(), false);
     await slow.clock.runFor(1000);
     assert.equal(await waitBar.isVisible(), false);
+    // The same bar shows the real percentage of a job (#459).
+    await slow.locator("#back").click();
+    const status = slow.locator("#homeStatus");
+    let job;
+    await slow.route("**/api/progress", (route) => route.fulfill({ json: job }));
+    for (const path of ["learn", "sync", "engine/install"])
+      await slow.route(`**/api/${path}`, (route) => route.fulfill({ json: {} }));
+    await slow.route("**/api/preview", (route) =>
+      route.fulfill({ json: { available: 1, recommended: 1 } }),
+    );
+    // The job reports a percentage while it runs, and the bar follows at its next step.
+    const jobReports = async (message, percent, start) => {
+      job = { busy: true, message, percent };
+      await (start ? start() : slow.clock.runFor(250));
+      await status.filter({ hasText: message }).waitFor();
+      await slow.clock.runFor(200);
+    };
+    const assertOnlyPercent = async (percent) => {
+      assert.equal(await waitBar.evaluate((e) => e.value), percent);
+      assert.equal(
+        await waitBar.getAttribute("aria-valuetext"),
+        `${percent}%`,
+      );
+      assert.equal(await slow.locator("progress:visible").count(), 1);
+      assert.deepEqual(
+        await slow.evaluate(() => document.body.innerText.match(/\d+%/g)),
+        [`${percent}%`],
+      );
+    };
+    const jobEnds = async (message, error = "") => {
+      job = { busy: false, message, percent: 42, error };
+      await slow.clock.runFor(250);
+      await slow.waitForFunction(
+        () => !document.body.hasAttribute("aria-busy"),
+      );
+      assert.equal(await status.textContent(), message);
+      await slow.clock.runFor(200);
+      assert.equal(await waitBar.isVisible(), false);
+      assert.equal(await waitPercent.isVisible(), false);
+      assert.equal(await slow.locator("#cancelButton").isVisible(), false);
+    };
+    await slow.locator("#username").fill("PracticePartner");
+    await slow.locator("#learnButton").click();
+    const build = () => slow.locator("#analyseButton").click();
+    for (const [message, error] of [
+      ["Cancelled"],
+      ["Task failed", "Engine stopped"],
+      ["Ready"],
+    ]) {
+      await slow.clock.runFor(6000); // an earlier error toast is gone by then
+      await jobReports("Starting", 0, build);
+      await assertOnlyPercent(0);
+      for (const percent of [10, 42]) {
+        await jobReports(`Analysing game ${percent}`, percent);
+        await assertOnlyPercent(percent);
+      }
+      assert.equal(await slow.locator("#cancelButton").isVisible(), true);
+      await jobEnds(message, error);
+      assert.equal(
+        await slow.locator("#toast.error").isVisible(),
+        Boolean(error),
+      );
+    }
+    await slow.locator("#room").waitFor();
+    await slow.locator("#back").click();
+    // A sync has no real percentage, so it keeps the estimate.
+    await jobReports("Syncing games", 0, () =>
+      slow.locator("#syncButton").click(),
+    );
+    assert((await waitBar.evaluate((e) => e.value)) > 0);
+    await jobEnds("Added 3 games");
+    // An install shows it above the open settings dialog, and closing the dialog keeps it.
+    await slow.locator("#openSettings").click();
+    await slow.locator("#settingsDialog").waitFor();
+    await slow.waitForFunction(() => !document.body.hasAttribute("aria-busy"));
+    await jobReports("Downloading", 30, () =>
+      slow.locator("#installEngine").click(),
+    );
+    await assertOnlyPercent(30);
+    assert.equal(
+      await slow.evaluate(() => document.elementFromPoint(600, 2).id),
+      "waitBar",
+    );
+    await slow.locator("#closeSettings").click();
+    await waitBar.waitFor(); // the close event comes just after the click
+    await assertOnlyPercent(30);
+    await jobEnds("Ready");
+    // A job that already runs when the page opens shows it too, and never moves the bar back.
+    await slow.route("**/api/state", async (route) => {
+      const json = await (await route.fetch()).json();
+      await slow.clock.runFor(1000);
+      return route.fulfill({ json: { ...json, job: { busy: true } } });
+    });
+    await jobReports("Analysing", 5, () => slow.reload());
+    assert((await waitBar.evaluate((e) => e.value)) > 5);
+    await jobReports("Analysing", 55);
+    await assertOnlyPercent(55);
     await slow.close();
     // Remove the saved player from the home list.
     await page.locator("#back").click();
@@ -2354,7 +2452,7 @@ const path = require("node:path");
       [new URL(page.url()).origin],
     );
     console.log(
-      "GUI PASS: wide home layout, settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, wait bar, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
+      "GUI PASS: wide home layout, settings, secret redaction, sync and download games, site picker, linked accounts, PGN import, board moves, piece dragging, last-move highlight, move list, move sounds, sound button, mode toggle, wait bar, job percentages, drills, biggest leaks, coaching, export/import, mobile layout, accessibility" +
         (process.env.STOCKLLAMA_LIVE_TEST === "1"
           ? ", live username import"
           : ""),

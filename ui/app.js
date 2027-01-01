@@ -37,7 +37,8 @@ let state,
   hintVersion = 0,
   replies = [], // coach text of the current game, indexed by history length
   toastTimer,
-  waitTimer;
+  waitTimer,
+  jobPercent; // the real percentage of a running job, if it reports one
 const pieceNames = {
   k: "king",
   q: "queen",
@@ -85,19 +86,25 @@ function toast(text, error = false, ms = 6000) {
 }
 function setWait(percent) {
   $("waitBar").value = percent;
-  $("waitPercent").textContent = Math.round(percent) + "%";
+  const text = Math.round(percent) + "%";
+  $("waitPercent").textContent = text;
+  // Screen readers can read a real percentage, but not an estimate.
+  $("waitBar").ariaValueText = jobPercent === undefined ? "Please wait" : text;
 }
-// Most requests do not report progress, so the percentage is an estimate.
+// Only jobs report progress, so for other requests the percentage is an estimate.
 // It slows down towards 90% and reaches 100% when the work is done.
 function startWait() {
   const bar = $("waitBar");
   clearInterval(waitTimer);
   bar.hidden = true;
+  jobPercent = undefined;
   setWait(0);
   // The first step is also what shows the bar, so a quick request never does.
   waitTimer = setInterval(() => {
     bar.hidden = false;
-    setWait(bar.value + (90 - bar.value) * 0.05);
+    // A job can start after a slow request, so its percentage never moves the bar back.
+    const estimate = bar.value + (90 - bar.value) * 0.05;
+    setWait(Math.max(bar.value, jobPercent ?? estimate));
   }, 200);
 }
 function endWait() {
@@ -248,13 +255,12 @@ async function detectModels() {
   hardware();
 }
 function showProgress(j) {
-  const percent = j.percent || 0,
-    text = clean(j.message) + " " + percent + "%";
+  const text = clean(j.message);
   $("homeStatus").textContent = text;
   $("settingsStatus").textContent = text;
-  $("progress").hidden = !j.busy;
   $("cancelButton").hidden = !j.busy;
-  $("progress").value = percent;
+  // A sync cannot know how much is left and always reports 0, so it keeps the estimate.
+  if (j.busy && !text.startsWith("Syncing")) jobPercent = j.percent;
 }
 async function waitForJob(open = true) {
   for (;;) {
@@ -268,7 +274,7 @@ async function waitForJob(open = true) {
         // The room hides the home status, so a build warning needs the toast.
         if (j.message !== "Ready") toast(j.message, false, 12000);
       }
-      return j;
+      return;
     }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -276,9 +282,7 @@ async function waitForJob(open = true) {
 async function preview(file) {
   const username = $("username").value.trim(),
     input = file ? { username } : { site: $("site").value, username };
-  $("homeStatus").textContent = "Fetching recent games 0%";
-  $("progress").hidden = false;
-  $("progress").value = 0;
+  $("homeStatus").textContent = "Fetching recent games";
   let r;
   try {
     if (file) {
@@ -289,7 +293,6 @@ async function preview(file) {
     }
     r = await api("preview", input);
   } finally {
-    $("progress").hidden = true;
     $("homeStatus").textContent = "";
   }
   if (r.profile) {
@@ -895,6 +898,8 @@ $("openSettings").onclick = () =>
   action(async () => {
     await fields();
     $("settingsStatus").textContent = "";
+    // An open dialog covers the page, so the bar moves into it.
+    $("settingsDialog").append($("waitBar"), $("waitPercent"));
     $("settingsDialog").showModal();
     if (state.settings.provider !== "builtin") await detectModels();
   });
@@ -902,7 +907,10 @@ $("closeSettings").onclick = () => {
   $("apiKey").value = "";
   $("settingsDialog").close();
 };
-$("settingsDialog").addEventListener("close", () => ($("apiKey").value = ""));
+$("settingsDialog").addEventListener("close", () => {
+  $("apiKey").value = "";
+  document.body.append($("waitBar"), $("waitPercent"));
+});
 $("provider").onchange = () => {
   showProvider();
   if ($("provider").value === "ollama")
@@ -941,8 +949,7 @@ $("syncButton").onclick = () =>
       site: $("site").value,
       username: $("username").value.trim(),
     });
-    const j = await waitForJob(false);
-    $("homeStatus").textContent = clean(j.message);
+    await waitForJob(false);
   });
 $("downloadGames").onclick = () =>
   action(async () => {

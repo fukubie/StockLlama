@@ -14,7 +14,7 @@
  <div class="panel"><form id="learnForm"><div class="field"><label for="site">Site</label><select id="site"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select></div><div class="field"><label for="username">Chess username</label><input id="username" placeholder="Player name" required maxlength="30" pattern="[A-Za-z0-9_\-]+" autocomplete="off"></div><button id="learnButton" class="primary full" type="submit">Fetch recent games</button></form>
  <div id="samplePanel" hidden><div class="divider"></div><p id="sampleText" class="muted small"></p><div class="row"><label for="limit">Games to analyse</label><input class="narrow" id="limit" type="number" min="1" max="50" value="1"><button id="analyseButton" class="primary">Build profile</button></div><p class="intro-note">Use the recommendation or choose up to 50 games More games take longer</p></div></div>
  <p id="engineNote" class="intro-note">Checking Stockfish </p>
- <div id="homeStatus" class="status" role="status" aria-live="polite"></div><progress id="progress" class="progress" max="100" value="0" hidden></progress><button id="cancelButton" class="quiet" hidden>Cancel</button>
+ <div id="homeStatus" class="status" role="status" aria-live="polite"></div><button id="cancelButton" class="quiet" hidden>Cancel</button>
  </div>
  <div class="entry-tools">
  <div class="divider"></div>
