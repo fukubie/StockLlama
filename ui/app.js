@@ -86,7 +86,10 @@ function toast(text, error = false, ms = 6000) {
 }
 function setWait(percent) {
   $("waitBar").value = percent;
-  $("waitPercent").textContent = Math.round(percent) + "%";
+  const text = Math.round(percent) + "%";
+  $("waitPercent").textContent = text;
+  // Screen readers can read a real percentage, but not an estimate.
+  $("waitBar").ariaValueText = jobPercent === undefined ? "Please wait" : text;
 }
 // Only jobs report progress, so for other requests the percentage is an estimate.
 // It slows down towards 90% and reaches 100% when the work is done.
@@ -99,7 +102,9 @@ function startWait() {
   // The first step is also what shows the bar, so a quick request never does.
   waitTimer = setInterval(() => {
     bar.hidden = false;
-    setWait(jobPercent ?? bar.value + (90 - bar.value) * 0.05);
+    // A job can start after a slow request, so its percentage never moves the bar back.
+    const estimate = bar.value + (90 - bar.value) * 0.05;
+    setWait(Math.max(bar.value, jobPercent ?? estimate));
   }, 200);
 }
 function endWait() {

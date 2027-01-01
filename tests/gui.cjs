@@ -524,7 +524,8 @@ const path = require("node:path");
         "Added 3 games (5 stored)",
     );
     assert.deepEqual(syncBody, { site: "lichess", username: "SyncPartner" });
-    assert.equal(await page.locator("#syncButton").isEnabled(), true);
+    // The result shows just before the page reads its state again and enables the buttons.
+    await page.locator("#syncButton:enabled").waitFor();
     // Download games saves the stored PGN of the selected account.
     let pgnRequest;
     await page.route("**/api/games.pgn?*", (route) => {
@@ -2352,6 +2353,10 @@ const path = require("node:path");
     };
     const assertOnlyPercent = async (percent) => {
       assert.equal(await waitBar.evaluate((e) => e.value), percent);
+      assert.equal(
+        await waitBar.getAttribute("aria-valuetext"),
+        `${percent}%`,
+      );
       assert.equal(await slow.locator("progress:visible").count(), 1);
       assert.deepEqual(
         await slow.evaluate(() => document.body.innerText.match(/\d+%/g)),
@@ -2416,12 +2421,15 @@ const path = require("node:path");
     await waitBar.waitFor(); // the close event comes just after the click
     await assertOnlyPercent(30);
     await jobEnds("Ready");
-    // A job that already runs when the page opens shows it too.
+    // A job that already runs when the page opens shows it too, and never moves the bar back.
     await slow.route("**/api/state", async (route) => {
       const json = await (await route.fetch()).json();
+      await slow.clock.runFor(1000);
       return route.fulfill({ json: { ...json, job: { busy: true } } });
     });
-    await jobReports("Analysing", 55, () => slow.reload());
+    await jobReports("Analysing", 5, () => slow.reload());
+    assert((await waitBar.evaluate((e) => e.value)) > 5);
+    await jobReports("Analysing", 55);
     await assertOnlyPercent(55);
     await slow.close();
     // Remove the saved player from the home list.
