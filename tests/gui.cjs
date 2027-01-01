@@ -761,6 +761,15 @@ const path = require("node:path");
             box("#moves").left >= box("#board").right &&
             box("#moves").bottom <= box(".stack").top,
           pageScrolls: scrolls(root) || root.scrollWidth > innerWidth,
+          // The move bar keeps the highlighted move in view (#262).
+          currentInView:
+            !plies ||
+            ["#lastMove", "#firstMove"].every((id) => {
+              $(id).click();
+              const move = box("#moveList [aria-current]");
+              const list = box("#moveList");
+              return move.top >= list.top && move.bottom <= list.bottom;
+            }),
         };
         $("#leaks").replaceChildren(...leaks);
         boardData.history = history;
@@ -786,6 +795,7 @@ const path = require("node:path");
       assert(layout.listHeight >= 100, `the list is usable ${where}`);
       assert.equal(layout.listScrolls, plies > 100, `list scroll ${where}`);
       assert.equal(layout.listClear, true, `the list has its own room ${where}`);
+      assert.equal(layout.currentInView, true, `current move in view ${where}`);
     }
     await page.setViewportSize({ width: 1200, height: 900 });
     // One focus ring for every control, drawn inside board squares so the board does not clip it (#245).
@@ -1497,6 +1507,39 @@ const path = require("node:path");
     await assertList();
     await scanA11y("move list");
     const game = await history();
+    // The move bar steps through the same positions and stops at both ends (#262).
+    const assertStep = async (name, ply) => {
+      const button = page.getByRole("button", { name, exact: true });
+      await button.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await current.count(), 1, name);
+      assert.equal(
+        await listed.nth(ply).getAttribute("aria-current"),
+        "true",
+        name,
+      );
+      assert.equal(await boardPlacement(), game[ply].fen.split(" ")[0], name);
+      assert.deepEqual(
+        await page
+          .locator("#moveNav button")
+          .evaluateAll((all) => all.map((b) => b.ariaDisabled === "true")),
+        [ply === 0, ply === 0, ply === 3, ply === 3],
+        name,
+      );
+      // Reaching an end must not drop the keyboard focus.
+      assert(await button.evaluate((b) => b === document.activeElement), name);
+    };
+    assert.equal(game.length, 4);
+    for (const [name, ply] of [
+      ["Next move", 3],
+      ["Previous move", 2],
+      ["First move", 0],
+      ["Previous move", 0],
+      ["Next move", 1],
+      ["Previous move", 0],
+      ["Last move", 3],
+    ])
+      await assertStep(name, ply);
     const said = await announced();
     plays.length = 0;
     // The keyboard opens the first position; every way to move is then blocked.

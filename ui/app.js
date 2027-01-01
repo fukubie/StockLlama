@@ -390,7 +390,8 @@ function drawMoves() {
 // Puts the position after a ply on the board. Only the latest one, the default, can be played.
 function viewPly(ply = playedMoves().length - 1) {
   const history = playedMoves(),
-    latest = ply === history.length - 1;
+    last = history.length - 1,
+    latest = ply === last;
   if (latest) shown = boardData;
   else {
     const { fen, uci, san } = history[ply];
@@ -408,6 +409,25 @@ function viewPly(ply = playedMoves().length - 1) {
       if (i === ply) b.setAttribute("aria-current", "true");
       else b.removeAttribute("aria-current");
     });
+  const targets = {
+    firstMove: 0,
+    previousMove: Math.max(ply - 1, 0),
+    nextMove: Math.min(ply + 1, last),
+    lastMove: last,
+  };
+  for (const [id, target] of Object.entries(targets)) {
+    const atEnd = target === ply;
+    // Unlike disabled, aria-disabled keeps the keyboard focus on the button.
+    $(id).ariaDisabled = atEnd;
+    $(id).onclick = atEnd ? null : () => stepTo(target);
+  }
+}
+// The page stays still, and only the list scrolls to the highlighted move.
+function stepTo(ply) {
+  viewPly(ply);
+  const list = $("moveList");
+  list.scrollTop =
+    list.querySelector("[aria-current]").offsetTop - list.clientHeight / 2;
 }
 function drawBoard(announcement = "") {
   // After an undo, drop the replies to moves that were taken back.
