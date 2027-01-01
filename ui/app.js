@@ -83,22 +83,26 @@ function toast(text, error = false, ms = 6000) {
   $("toast").hidden = false;
   toastTimer = setTimeout(() => ($("toast").hidden = true), ms);
 }
+function setWait(percent) {
+  $("waitBar").value = percent;
+  $("waitPercent").textContent = Math.round(percent) + "%";
+}
 // Most requests do not report progress, so the percentage is an estimate.
 // It slows down towards 90% and reaches 100% when the work is done.
 function startWait() {
   const bar = $("waitBar");
   clearInterval(waitTimer);
   bar.hidden = true;
-  bar.value = 0;
+  setWait(0);
   // The first step is also what shows the bar, so a quick request never does.
   waitTimer = setInterval(() => {
     bar.hidden = false;
-    bar.value += (90 - bar.value) * 0.05;
+    setWait(bar.value + (90 - bar.value) * 0.05);
   }, 200);
 }
 function endWait() {
   clearInterval(waitTimer);
-  $("waitBar").value = 100;
+  setWait(100);
   waitTimer = setTimeout(() => ($("waitBar").hidden = true), 200);
 }
 async function action(fn) {

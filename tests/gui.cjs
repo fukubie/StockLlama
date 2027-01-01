@@ -2129,6 +2129,7 @@ const path = require("node:path");
     await slow.clock.install({ time: 0 });
     await slow.clock.pauseAt(1000);
     const waitBar = slow.locator("#waitBar");
+    const waitPercent = slow.locator("#waitPercent");
     const layout = () =>
       slow.evaluate(() =>
         ["header", "main"].map((e) =>
@@ -2162,6 +2163,10 @@ const path = require("node:path");
         for (let i = 0; i < 20; i++) {
           const value = await waitBar.evaluate((e) => e.value);
           assert(value > last && value < 90, `${path}: ${last} to ${value}`);
+          assert.equal(
+            await waitPercent.innerText(),
+            `${Math.round(value)}%`,
+          );
           last = value;
           await slow.clock.runFor(1000);
         }
@@ -2177,8 +2182,10 @@ const path = require("node:path");
       };
       await holdRequest(path, start, during, failure);
       assert.equal(await waitBar.evaluate((e) => e.value), 100);
+      assert.equal(await waitPercent.innerText(), "100%");
       await slow.clock.runFor(200);
       assert.equal(await waitBar.isVisible(), false);
+      assert.equal(await waitPercent.isVisible(), false);
     };
     const failure = { status: 500, json: { error: "Request failed" } };
     await assertSlow("**/api/state", () => slow.goto(page.url()));
