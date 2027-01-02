@@ -810,8 +810,11 @@ async function sendMove(move) {
   else if (boardData.correct) playSounds([boardData.solution]);
   $("move").value = "";
 }
-async function loadDrill() {
-  boardData = await api("drill", { index: drillIndex });
+async function loadDrill(index = drillIndex) {
+  const data = await api("drill", { index });
+  // The index moves only after the request, so a failed one leaves the board and the counter on the position the user can see (#474).
+  drillIndex = index;
+  boardData = data;
   drawBoard();
 }
 function chatMessage(text, user = false) {
@@ -1039,8 +1042,7 @@ $("modeButton").onclick = () =>
   });
 $("nextDrill").onclick = () =>
   action(async () => {
-    drillIndex = boardData.next ?? drillIndex;
-    await loadDrill();
+    await loadDrill(boardData.next ?? drillIndex);
   });
 $("reveal").onclick = () =>
   action(async () => {
