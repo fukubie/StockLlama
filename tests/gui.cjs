@@ -1916,6 +1916,85 @@ const path = require("node:path");
     await hintButton.click();
     await page.locator("#toast", { hasText: "Play" }).waitFor();
     await assertNoArrow();
+    // Flip board turns the board, its coordinates and both arrows, and a new game turns it back (#263).
+    const flipButton = page.getByRole("button", { name: "Flip board" });
+    const assertSide = async (bottom, pressed) => {
+      const shownSide = await page.evaluate(() => {
+        const edge = [...document.querySelectorAll("#board .square")].filter(
+          (_, i) => i % 8 === 0 || i >= 56,
+        );
+        return {
+          squares: edge.map((b) => b.dataset.square),
+          coords: edge.map((b) =>
+            getComputedStyle(b, "::before").content.replaceAll('"', ""),
+          ),
+        };
+      });
+      const files = [..."abcdefgh"],
+        ranks = [..."8765432"];
+      if (bottom === "black") {
+        files.reverse();
+        ranks.splice(0, 7, ..."1234567");
+      }
+      const last = bottom === "black" ? "8" : "1";
+      assert.deepEqual(shownSide, {
+        squares: [
+          ...ranks.map((rank) => files[0] + rank),
+          ...files.map((file) => file + last),
+        ],
+        coords: [...ranks, ...files],
+      });
+      assert.equal(
+        await flipButton.getAttribute("aria-pressed"),
+        String(pressed),
+      );
+    };
+    for (const [color, other, move] of [
+      ["black", "white", "g8f6"],
+      ["white", "black", "g1f3"],
+    ]) {
+      suggestion = move;
+      const ends = [move.slice(0, 2), move.slice(2)];
+      await page.locator("#color").selectOption(color);
+      await page.locator("#newGame").click();
+      await page.waitForFunction(
+        (c) =>
+          boardData.human === c && !document.body.hasAttribute("aria-busy"),
+        color,
+      );
+      await assertSide(color, false);
+      await hintButton.click();
+      await arrow.waitFor();
+      await rightDrag("e2", await centre(page, "b5"));
+      // Selected with the keyboard, because a left click clears the user's arrow.
+      await page.locator(`[data-square=${ends[0]}]`).press("Enter");
+      await flipButton.press("Enter");
+      await assertSide(other, true);
+      assert.equal(await focused(), "flipBoard");
+      assert.deepEqual(await arrowSquares(), ends);
+      assert.deepEqual(await arrowSquares(drawn), ["e2", "b5"]);
+      assert.equal(await selectedSquares.getAttribute("data-square"), ends[0]);
+      // The Tab stop stays on its square, and the arrow keys follow the screen.
+      await press("Shift+Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab");
+      assert.equal(await focused(), ends[0]);
+      await press("ArrowDown");
+      assert.equal(await focused(), color === "white" ? "g2" : "g7");
+      await page
+        .locator("#board")
+        .screenshot({ path: `test-results/flip-${color}.png` });
+    }
+    // The flip stays during the game, where a piece can still be dragged, and a second press ends it.
+    await drag("g1", "f3");
+    await moved(page);
+    await named("f3, white knight");
+    await assertSide("black", true);
+    await listed.first().click();
+    await assertSide("black", true);
+    await flipButton.click();
+    await assertSide("white", false);
+    await flipButton.click();
+    await newGame(page);
+    await assertSide("white", false);
     await page.unroute("**/api/hint");
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
@@ -2179,6 +2258,17 @@ const path = require("node:path");
     await idle();
     await page.unroute("**/api/drill");
     await openFirstDrill();
+    // Practice starts from White's side and keeps a flip until the mode changes (#263).
+    await assertSide("white", false);
+    await flipButton.click();
+    await openFirstDrill();
+    await assertSide("black", true);
+    await modeButton.click();
+    await idle();
+    await assertSide("white", false);
+    await modeButton.click();
+    await idle();
+    await assertSide("white", false);
     // Practice names no move until Hint is clicked (#437).
     const coachText = () => page.locator("#coachText").textContent();
     const assertNoHint = async () => {

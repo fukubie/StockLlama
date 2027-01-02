@@ -31,6 +31,7 @@ let state,
   mode = "play",
   drillIndex = 0,
   selected = "",
+  flipped = false, // the board is turned from its default side
   busy = false,
   sampleUser = "",
   sampleSite,
@@ -366,6 +367,7 @@ function openRoom() {
   window.scrollTo(0, 0);
 }
 function setModeUI() {
+  setFlipped(false);
   const names = ["Sparring", "Tactical practice"];
   if (mode === "drill") names.reverse();
   $("modeName").textContent = names[0];
@@ -548,6 +550,7 @@ hintArrow.append(hintPath, drawnPath);
 $("board").append(...squares, hintArrow);
 // The squares are in screen order, so their places already follow the board's orientation.
 function drawArrow(path, move) {
+  path.dataset.move = move;
   const [from, to] = [move.slice(0, 2), move.slice(2, 4)].map((sq) =>
       squares.findIndex((b) => b.dataset.square === sq),
     ),
@@ -599,6 +602,20 @@ $("board").onkeydown = (e) => {
     y = Math.floor(i / 8) + step[1];
   if (x >= 0 && x < 8 && y >= 0 && y < 8) squares[y * 8 + x].focus();
 };
+function setFlipped(on) {
+  flipped = on;
+  $("flipBoard").ariaPressed = on;
+}
+$("flipBoard").onclick = () => {
+  setFlipped(!flipped);
+  renderSquares();
+  // The Tab stop and the arrows stay with their squares.
+  const i = squares.findIndex((b) => b.tabIndex === 0);
+  squares[i].tabIndex = -1;
+  squares[63 - i].tabIndex = 0;
+  for (const path of [hintPath, drawnPath])
+    if (path.hasAttribute("d")) drawArrow(path, path.dataset.move);
+};
 function renderSquares() {
   const cells = {},
     [placement, turn] = shown.fen.split(" ");
@@ -614,7 +631,7 @@ function renderSquares() {
         }
       }
     });
-  const flip = mode === "play" && boardData.human === "black",
+  const flip = flipped !== (mode === "play" && boardData.human === "black"),
     last = shown.last_move || "",
     king = turn === "w" ? "K" : "k",
     check = shown.inCheck
@@ -1044,6 +1061,7 @@ $("newGame").onclick = () =>
   action(async () => {
     boardData = await api("play", { reset: true, color: $("color").value });
     replies = [];
+    setFlipped(false);
     drawBoard(moveSentence());
     playSounds(boardData.history.map((m) => m.san));
   });
