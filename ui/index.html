@@ -18,10 +18,12 @@
  </div>
  <div class="entry-tools">
  <div class="divider"></div>
+ <details id="moreOptions"><summary>More options</summary>
  <div class="row"><div class="field"><label for="otherSite">Also include   optional</label><select id="otherSite" form="learnForm"><option value="chesscom">Chess.com</option><option value="lichess" selected>Lichess</option></select></div><div class="field username"><label for="otherUsername">Their other username</label><input id="otherUsername" form="learnForm" placeholder="Second account" aria-describedby="otherHelp" maxlength="30" pattern="[A-Za-z0-9_\-]+" autocomplete="off"></div></div><p id="otherHelp" class="muted small">Sync both accounts first by entering each Site and Chess username and running Sync all games</p>
  <div class="row sync-row"><button id="syncButton" type="button">Sync all games</button><button id="downloadGames" class="quiet" type="button">Download games</button></div><div class="divider"></div>
  <div class="file"><label for="importFile">Or bring your own games / saved profile</label><input id="importFile" type="file" accept=".pgn,.csv,.json"><p class="muted small my7">PGN   CSV with a pgn column   JSON games or StockLlama profile</p><button id="importButton" class="quiet" type="button">Import file</button></div>
  <div id="savedArea" hidden><div class="divider"></div><label for="saved">Saved players   available offline</label><div class="row save-row mt8"><select id="saved" aria-label="Saved player"></select><button id="loadButton">Open</button><button id="removeButton" class="quiet">Remove</button></div></div>
+ </details>
  </div>
  <div class="footer">Local first  No account needed  Stockfish with an optional model</div>
 </section>

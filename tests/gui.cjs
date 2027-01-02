@@ -106,6 +106,10 @@ const path = require("node:path");
         .querySelector("#engineNote")
         .textContent.includes("Stockfish ready"),
     );
+    // The home checks below cover the tools in More options as well (#266).
+    await page.evaluate(() => {
+      document.querySelector("#moreOptions").open = true;
+    });
     await scanA11y("home");
     // The landing card holds only the main action; the second account stays part of its form (#265).
     assert.deepEqual(
@@ -408,6 +412,78 @@ const path = require("node:path");
     assert.equal(await blockedSound.getAttribute("aria-pressed"), "false");
     assert.deepEqual(await shownIcon(blockedSound), ["off"]);
     await blocked.close();
+    // More options starts open only when there are saved players (#266).
+    const moreOptions = page.locator("#moreOptions");
+    const assertMoreOptions = async (open) => {
+      assert.equal(await moreOptions.evaluate((e) => e.open), open);
+      for (const id of [
+        "#otherSite",
+        "#otherUsername",
+        "#syncButton",
+        "#downloadGames",
+        "#importFile",
+        "#importButton",
+      ])
+        assert.equal(await page.locator(id).isVisible(), open, id);
+    };
+    let savedPlayers;
+    await page.route("**/api/state", async (route) => {
+      const response = await route.fetch();
+      const json = { ...(await response.json()), profiles: savedPlayers };
+      return route.fulfill({ response, json });
+    });
+    for (savedPlayers of [["practicepartner"], []]) {
+      await page.reload();
+      await page
+        .locator("#engineNote", { hasText: "Stockfish ready" })
+        .waitFor();
+      await assertMoreOptions(savedPlayers.length > 0);
+      assert.equal(
+        await page.locator("#loadButton").isVisible(),
+        savedPlayers.length > 0,
+      );
+    }
+    // The keyboard opens and closes it, right after the fetch button.
+    await page.locator("#learnButton").focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await assertMoreOptions(true);
+    await page.keyboard.press("Space");
+    await assertMoreOptions(false);
+    // A wrong second name in the closed section opens it, so the browser can show what to fix.
+    await page.locator("#username").fill("PracticePartner");
+    await page.locator("#otherUsername").evaluate((e) => {
+      e.value = "bad name!";
+    });
+    await page.locator("#learnButton").click();
+    await assertMoreOptions(true);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.id),
+      "otherUsername",
+    );
+    await page.locator("#otherUsername").fill("");
+    // The first saved player opens it on the way back home, and closing it lasts after that.
+    const backHome = () =>
+      Promise.all([
+        page.waitForResponse("**/api/state"),
+        page.locator("#back").evaluate((e) => e.click()),
+      ]);
+    await moreOptions.locator("summary").click();
+    await assertMoreOptions(false);
+    savedPlayers = ["practicepartner"];
+    await backHome();
+    await page.locator("#loadButton").waitFor();
+    await assertMoreOptions(true);
+    await moreOptions.locator("summary").click();
+    savedPlayers = ["practicepartner", "sparringfriend"];
+    await backHome();
+    await page
+      .locator("#saved option")
+      .nth(1)
+      .waitFor({ state: "attached" });
+    await assertMoreOptions(false);
+    await moreOptions.locator("summary").click();
+    await page.unroute("**/api/state");
     // Set the viewport before opening each native dialog (#456).
     const dialogViewports = [
       { width: 320, height: 568 },
