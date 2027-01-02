@@ -1,6 +1,6 @@
 // Optional end-to-end checks. Start StockLlama first; then npm run test:gui.
 // Defined by ui/app.js and used inside page.evaluate:
-/* global boardData:writable, api, clickSquare, drawBoard, openRoom, playSounds, played, profile, replies, sounds, state */
+/* global boardData:writable, api, clickSquare, drawBoard, openRoom, playSounds, played, profile, replies, setCoachOpen, sounds, state */
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -1705,6 +1705,39 @@ const path = require("node:path");
     await assertKey("ArrowLeft", 1, true);
     assert.equal(await focused(), "c4");
     await assertKey("End", 1, false);
+    // A scrollable coach log keeps its native Home/End scrolling (#487).
+    const chatLog = page.locator("#chatLog");
+    const coachWasOpen = await page.evaluate(() => {
+      const open = !document.getElementById("coachPanel").classList.contains("closed");
+      if (!open) setCoachOpen(true);
+      return open;
+    });
+    await page.locator("#closeCoach").waitFor();
+    await chatLog.evaluate((log) => {
+      const message = document.createElement("p");
+      message.dataset.testChatMessage = "";
+      message.textContent = "Coach reply";
+      for (let i = 0; i < 40; i++) log.append(message.cloneNode(true));
+      log.scrollTop = log.scrollHeight;
+    });
+    await chatLog.focus();
+    assert(await chatLog.evaluate((log) => log === document.activeElement));
+    assert(await chatLog.evaluate((log) => log.scrollTop > 0));
+    await assertKey("Home", 1, false);
+    await page.waitForFunction(
+      () => document.getElementById("chatLog").scrollTop === 0,
+    );
+    await chatLog.focus();
+    assert(await chatLog.evaluate((log) => log === document.activeElement));
+    await assertKey("End", 1, false);
+    await page.waitForFunction(() => {
+      const log = document.getElementById("chatLog");
+      return log.scrollHeight - log.clientHeight - log.scrollTop <= 1;
+    });
+    await chatLog.locator("[data-test-chat-message]").evaluateAll((messages) =>
+      messages.forEach((message) => message.remove()),
+    );
+    if (!coachWasOpen) await page.evaluate(() => setCoachOpen(false));
     // An open dialog keeps its keys, even when nothing in it has the focus.
     await page.locator("#openSettings").click();
     await page.locator("#settingsDialog[open]").waitFor();
