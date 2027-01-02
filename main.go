@@ -555,6 +555,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("POST /api/models", a.handleModels)
 	mux.HandleFunc("GET /api/hardware", a.handleHardware)
 	mux.HandleFunc("POST /api/hint", a.handleHint)
+	mux.HandleFunc("POST /api/eval", a.handleEval)
 	mux.HandleFunc("POST /api/browse", a.handleBrowse)
 	mux.HandleFunc("POST /api/ollama/start", a.handleOllamaStart)
 	mux.HandleFunc("POST /api/engine/install", a.handleEngineInstall)

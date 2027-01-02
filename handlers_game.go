@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -48,6 +49,82 @@ func (a *app) handleHint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]string{"text": shortText(text), "move": move})
+}
+
+// evalMs is the search time for one evaluation.
+const evalMs = 100
+
+type evalResponse struct {
+	// Win is White's win chance from 0 to 100.
+	Win int `json:"win"`
+	// Label is the score from White's side, such as +1.3 or -M3, or the result of a finished game.
+	Label string `json:"label"`
+}
+
+func (a *app) handleEval(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		FEN string `json:"fen"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		fail(w, err)
+		return
+	}
+	a.mu.Lock()
+	busy := a.job.Busy
+	a.mu.Unlock()
+	if busy {
+		failStatus(w, http.StatusConflict, fmt.Errorf("wait for analysis to finish"))
+		return
+	}
+	g, err := gameAt(in.FEN)
+	if err != nil || !oneKingEach(g.Position()) {
+		fail(w, fmt.Errorf("this position is invalid. Send a full FEN"))
+		return
+	}
+	switch g.Outcome() {
+	case chess.WhiteWon:
+		writeJSON(w, evalResponse{100, "1-0"})
+		return
+	case chess.BlackWon:
+		writeJSON(w, evalResponse{0, "0-1"})
+		return
+	case chess.Draw:
+		writeJSON(w, evalResponse{50, "1/2-1/2"})
+		return
+	}
+	pos := g.Position()
+	v, err := a.Analyse(pos.String(), evalMs)
+	if err != nil {
+		failStatus(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	cp := v.CP
+	if pos.Turn() == chess.Black {
+		cp = -cp
+	}
+	writeJSON(w, evalResponse{int(math.Round(winPct(cp))), scoreLabel(cp)})
+}
+
+// oneKingEach reports whether both sides have exactly one king. The FEN parser
+// does not check this, and Stockfish exits on such a position.
+func oneKingEach(pos *chess.Position) bool {
+	board, _, _ := strings.Cut(pos.String(), " ")
+	return strings.Count(board, "K") == 1 && strings.Count(board, "k") == 1
+}
+
+// scoreLabel writes a score in pawns, such as +1.3, or as moves to mate, such as M3 or -M3.
+func scoreLabel(cp int) string {
+	switch n := mateDistance(cp); {
+	case n > 0:
+		return fmt.Sprintf("M%d", n)
+	case n < 0:
+		return fmt.Sprintf("-M%d", -n)
+	}
+	tenths := math.Round(float64(cp) / 10)
+	if tenths == 0 {
+		return "0.0" // not +0.0 or -0.0
+	}
+	return fmt.Sprintf("%+.1f", tenths/10)
 }
 
 func (a *app) handleCoach(w http.ResponseWriter, r *http.Request) {
