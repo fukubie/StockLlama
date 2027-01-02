@@ -18,16 +18,18 @@
  </div>
  <div class="entry-tools">
  <div class="divider"></div>
+ <details id="moreOptions"><summary>More options</summary>
  <div class="row"><div class="field"><label for="otherSite">Also include   optional</label><select id="otherSite" form="learnForm"><option value="chesscom">Chess.com</option><option value="lichess" selected>Lichess</option></select></div><div class="field username"><label for="otherUsername">Their other username</label><input id="otherUsername" form="learnForm" placeholder="Second account" aria-describedby="otherHelp" maxlength="30" pattern="[A-Za-z0-9_\-]+" autocomplete="off"></div></div><p id="otherHelp" class="muted small">Sync both accounts first by entering each Site and Chess username and running Sync all games</p>
  <div class="row sync-row"><button id="syncButton" type="button">Sync all games</button><button id="downloadGames" class="quiet" type="button">Download games</button></div><div class="divider"></div>
  <div class="file"><label for="importFile">Or bring your own games / saved profile</label><input id="importFile" type="file" accept=".pgn,.csv,.json"><p class="muted small my7">PGN   CSV with a pgn column   JSON games or StockLlama profile</p><button id="importButton" class="quiet" type="button">Import file</button></div>
  <div id="savedArea" hidden><div class="divider"></div><label for="saved">Saved players   available offline</label><div class="row save-row mt8"><select id="saved" aria-label="Saved player"></select><button id="loadButton">Open</button><button id="removeButton" class="quiet">Remove</button></div></div>
+ </details>
  </div>
  <div class="footer">Local first  No account needed  Stockfish with an optional model</div>
 </section>
 <section id="room" hidden>
  <div class="workspace"><div><div id="board" class="board" aria-label="Chess board"></div><div id="workStatus" class="status" role="status" aria-live="polite"></div><div id="moveStatus" class="sr-only" aria-live="polite"></div><div id="hintText" class="sr-only" role="status"></div>
- <form id="moveForm" class="row board-tools"><label class="small" for="move">Move</label><input id="move" placeholder="Nf3 or g1f3" autocomplete="off"><button class="primary" id="moveButton">Play</button><button type="button" id="hint">Hint</button></form>
+ <form id="moveForm" class="row board-tools"><label class="small" for="move">Move</label><input id="move" placeholder="Nf3 or g1f3" autocomplete="off"><button class="primary" id="moveButton">Play</button><button type="button" id="hint">Hint</button><button type="button" id="flipBoard" aria-label="Flip board" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg></button></form>
  <div id="playControls" class="row board-tools"><select id="color" aria-label="Your color"><option value="white">Play as White</option><option value="black">Play as Black</option></select><button id="newGame">New game</button></div>
  <div id="drillControls" class="row board-tools" hidden><button id="reveal">Reveal reply</button><button id="nextDrill">Next position  </button><span id="drillCount" class="muted small"></span></div>
  <div id="moves" hidden><div id="moveNav" class="row board-tools"><button id="firstMove" aria-label="First move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5l-7 7 7 7"/></svg></button><button id="previousMove" aria-label="Previous move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button id="nextMove" aria-label="Next move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button><button id="lastMove" aria-label="Last move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l7 7-7 7"/></svg></button></div><ol id="moveList" class="small" aria-label="Moves"></ol><p id="viewNote" class="muted small" role="status"></p></div></div>

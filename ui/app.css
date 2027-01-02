@@ -1,4 +1,4 @@
-:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#262421;--surface:#1e1d1b;--surface-2:#3c3a37;--border:#55524e;--border-control:#8c8881;--text:#e8e6e3;--muted:#b0ada8;--accent:#5cb3dc;--on-accent:#1e1d1b;--danger:#f28b82;--danger-strong:#7f2e26;--focus:#9ad4f0;--focus-board:#1f3d2c;--board-shadow:rgba(0,0,0,.5);--sq-light:#eeeed2;--sq-dark:#769656;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#f6f669cc;--hl-last:rgba(255,213,0,.45);--hl-check:#ff5a4a;--hl-edge:#4a3c00;--hl-hint:#ffc800;--target-dot:rgba(0,0,0,.6);--target-ring:#14301fd0;--coord:#0c1c12;--backdrop:#000000a0;--chat-user:#24404f;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--bg);--bg:#262421;--surface:#1e1d1b;--surface-2:#3c3a37;--border:#55524e;--border-control:#8c8881;--text:#e8e6e3;--muted:#b0ada8;--accent:#5cb3dc;--on-accent:#1e1d1b;--danger:#f28b82;--danger-strong:#7f2e26;--focus:#9ad4f0;--focus-board:#1f3d2c;--board-shadow:rgba(0,0,0,.5);--sq-light:#eeeed2;--sq-dark:#769656;--piece-white:#fff;--piece-outline:#111;--piece-black:#172a20;--hl-select:#f6f669cc;--hl-last:rgba(255,213,0,.45);--hl-check:#ff5a4a;--hl-edge:#4a3c00;--hl-hint:#ffc800;--hl-drawn:#1e78e6;--target-dot:rgba(0,0,0,.6);--target-ring:#14301fd0;--coord:#0c1c12;--backdrop:#000000a0;--chat-user:#24404f;--radius:8px;--space-1:6px;--space-2:12px;--space-3:18px;--space-4:24px}
 :root[data-theme=light]{color-scheme:light;--bg:#f5f3ef;--surface:#fff;--surface-2:#e9e6e0;--border:#827e77;--border-control:#827e77;--text:#262421;--muted:#5c5954;--accent:#1b6a92;--on-accent:#fff;--danger:#b3261e;--danger-strong:#f6c4be;--focus:#00508a;--board-shadow:rgba(0,0,0,.25);--chat-user:#cfe3ee}
 *{box-sizing:border-box}
 body{margin:0}
@@ -17,7 +17,7 @@ button:disabled{opacity:.55;cursor:wait}
 .between{justify-content:space-between}
 header{border-bottom:1px solid var(--border);padding:var(--space-2) max(var(--space-4),calc((100vw - 1080px)/2));display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1)}
 header button{font-size:13px;padding:7px 10px;white-space:nowrap}
-header svg,#moveNav svg{display:block;width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+header svg,.board-tools svg{display:block;width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #openSettings{margin-left:auto}
 #modeButton{display:flex;align-items:center;justify-content:center;gap:var(--space-1)}
 /* The hidden copy of the longest word keeps the button the same width in both modes. */
@@ -77,6 +77,7 @@ input,select{border:1px solid var(--border-control);background:var(--surface);bo
 .square.target:has(span):after{width:86%;height:86%;background:transparent;border:4px solid var(--target-ring)}
 .square[data-coord]:before{content:attr(data-coord);position:absolute;font:bold 11px system-ui;left:3px;bottom:2px;color:var(--coord);text-shadow:none}
 .hint-arrow{position:absolute;width:100%;height:100%;pointer-events:none;opacity:.85;fill:var(--hl-hint);stroke:var(--hl-edge);stroke-width:.03}
+.drawn-arrow{fill:var(--hl-drawn)}
 .drag-piece{position:fixed;top:0;left:0;z-index:1;pointer-events:none}
 .square:has(.drag-piece) span:not(.drag-piece){opacity:.3}
 .facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}
@@ -96,7 +97,7 @@ dialog h2{margin-bottom:var(--space-1)}
 .source{display:inline-block;font-size:12px;border:1px solid var(--border);border-radius:20px;padding:4px 10px}
 .save-row select{flex:1}
 .board-tools{margin-top:14px}
-.board-tools input{flex:1;width:100px}
+.board-tools input{flex:1;min-width:80px}
 .board-tools select{width:auto}
 .intro-note{font-size:12px;margin-top:15px;color:var(--muted)}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:90%;border-radius:var(--radius);background:var(--surface-2);color:var(--text);padding:var(--space-2) 20px;z-index:5;white-space:pre-wrap}
@@ -104,9 +105,13 @@ dialog h2{margin-bottom:var(--space-1)}
 .tag{border-radius:20px;background:var(--surface-2);font-size:12px;padding:5px 10px}
 details summary{cursor:pointer}
 details{margin-top:14px}
+#moreOptions{margin:0}
+#moreOptions summary{padding:10px 0;margin-bottom:var(--space-1);font-weight:600}
 #workStatus{margin:var(--space-2) 0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #coachText{min-height:100px}
+#flipBoard{padding:9px}
+#flipBoard[aria-pressed=true]{background:var(--surface-2);border-color:var(--accent)}
 #moveNav button{flex:1}
 #moveNav svg{margin:auto}
 #moveNav [aria-disabled=true]{opacity:.55;cursor:default}
@@ -137,7 +142,7 @@ button{transition:background .15s,border-color .15s}
 body:has(#room:not([hidden])){height:100dvh;display:flex;flex-direction:column}
 body:has(#room:not([hidden])) header{padding:var(--space-2) var(--space-4)}
 body:has(#room:not([hidden])) main{flex:1;min-height:0;width:100%;max-width:none;padding:var(--space-2) var(--space-4)}
-#room{--board:min(100dvh - 196px,100vw - 396px);--left:max(var(--board),580px);--moves:min(200px,30dvh);position:relative;height:100%;display:grid;grid-template:minmax(0,1fr) auto/var(--left) minmax(320px,1fr);column-gap:28px}
+#room{--board:min(100dvh - 196px,100vw - 396px);--left:max(var(--board),600px);--moves:min(200px,30dvh);position:relative;height:100%;display:grid;grid-template:minmax(0,1fr) auto/var(--left) minmax(320px,1fr);column-gap:28px}
 #room .workspace{display:contents}
 #room .workspace>div{grid-row:1/3;min-height:0;display:grid;grid-template:minmax(0,var(--board))/1fr auto auto;align-content:start;align-items:center;gap:var(--space-1) 10px}
 #room .board,#workStatus,#drillCount{grid-column:1/-1}
@@ -180,5 +185,5 @@ body:has(#home:not([hidden])) main{max-width:1280px}
 /* The columns already separate the two sides, so the rule before the tools is only needed in one column. */
 #home .entry-tools>.divider:first-child{display:none}
 #home>.footer{grid-column:1/-1}
-#home .entry-main>p,#home .entry-tools>p{max-width:66ch}
+#home .entry-main>p,#moreOptions>p{max-width:66ch}
 }

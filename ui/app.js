@@ -31,6 +31,7 @@ let state,
   mode = "play",
   drillIndex = 0,
   selected = "",
+  flipped = false, // the board is turned from its default side
   busy = false,
   sampleUser = "",
   sampleSite,
@@ -160,6 +161,9 @@ async function refresh() {
   $("installEngine").textContent = update
     ? "Update Stockfish"
     : "Install Stockfish";
+  // Saved players open the section when they first appear. After that it stays as the user left it.
+  if ($("savedArea").hidden && state.profiles.length)
+    $("moreOptions").open = true;
   $("savedArea").hidden = !state.profiles.length;
   const old = $("saved").value;
   $("saved").replaceChildren(
@@ -363,6 +367,7 @@ function openRoom() {
   window.scrollTo(0, 0);
 }
 function setModeUI() {
+  setFlipped(false);
   const names = ["Sparring", "Tactical practice"];
   if (mode === "drill") names.reverse();
   $("modeName").textContent = names[0];
@@ -430,6 +435,7 @@ function viewPly(ply = playedMoves().length - 1) {
   selected = "";
   renderSquares();
   hintPath.removeAttribute("d");
+  drawnPath.removeAttribute("d");
   $("hintText").textContent = "";
   // A drawn game can still have legal moves.
   $("hint").disabled =
@@ -551,14 +557,17 @@ const squares = Array.from({ length: 64 }, (_, i) => {
 });
 const svgNS = "http://www.w3.org/2000/svg",
   hintArrow = document.createElementNS(svgNS, "svg"),
-  hintPath = document.createElementNS(svgNS, "path");
+  hintPath = document.createElementNS(svgNS, "path"),
+  drawnPath = document.createElementNS(svgNS, "path");
 hintArrow.setAttribute("class", "hint-arrow");
 hintArrow.setAttribute("viewBox", "0 0 8 8");
 hintArrow.setAttribute("aria-hidden", "true");
-hintArrow.append(hintPath);
+drawnPath.setAttribute("class", "drawn-arrow");
+hintArrow.append(hintPath, drawnPath);
 $("board").append(...squares, hintArrow);
 // The squares are in screen order, so their places already follow the board's orientation.
-function drawArrow(move) {
+function drawArrow(path, move) {
+  path.dataset.move = move;
   const [from, to] = [move.slice(0, 2), move.slice(2, 4)].map((sq) =>
       squares.findIndex((b) => b.dataset.square === sq),
     ),
@@ -569,11 +578,11 @@ function drawArrow(move) {
     length = Math.hypot(dx, dy),
     neck = length - 0.4;
   // Drawn pointing right from the start square's centre, then turned.
-  hintPath.setAttribute(
+  path.setAttribute(
     "d",
     `M.25-.09H${neck}v-.17L${length} 0 ${neck} .26v-.17H.25Z`,
   );
-  hintPath.setAttribute(
+  path.setAttribute(
     "transform",
     `translate(${x + 0.5} ${y + 0.5}) rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`,
   );
@@ -610,6 +619,20 @@ $("board").onkeydown = (e) => {
     y = Math.floor(i / 8) + step[1];
   if (x >= 0 && x < 8 && y >= 0 && y < 8) squares[y * 8 + x].focus();
 };
+function setFlipped(on) {
+  flipped = on;
+  $("flipBoard").ariaPressed = on;
+}
+$("flipBoard").onclick = () => {
+  setFlipped(!flipped);
+  renderSquares();
+  // The Tab stop and the arrows stay with their squares.
+  const i = squares.findIndex((b) => b.tabIndex === 0);
+  squares[i].tabIndex = -1;
+  squares[63 - i].tabIndex = 0;
+  for (const path of [hintPath, drawnPath])
+    if (path.hasAttribute("d")) drawArrow(path, path.dataset.move);
+};
 function renderSquares() {
   const cells = {},
     [placement, turn] = shown.fen.split(" ");
@@ -625,7 +648,7 @@ function renderSquares() {
         }
       }
     });
-  const flip = mode === "play" && boardData.human === "black",
+  const flip = flipped !== (mode === "play" && boardData.human === "black"),
     last = shown.last_move || "",
     king = turn === "w" ? "K" : "k",
     check = shown.inCheck
@@ -764,6 +787,19 @@ function endDrag(e) {
 $("board").onpointerup = endDrag;
 $("board").onpointercancel = endDrag;
 $("board").onlostpointercapture = endDrag;
+// The right button draws an arrow. These are mouse events because pressing a second button fires no pointerdown.
+// Any other press, anywhere on the page, drops an unfinished arrow.
+let arrowFrom;
+document.addEventListener("mousedown", (e) => {
+  const square = e.target.closest("#board .square")?.dataset.square;
+  arrowFrom = e.buttons === 2 ? square : undefined;
+  if (square && e.button === 0) drawnPath.removeAttribute("d");
+});
+$("board").onmouseup = (e) => {
+  const to = e.target.closest(".square")?.dataset.square;
+  if (arrowFrom && to && to !== arrowFrom) drawArrow(drawnPath, arrowFrom + to);
+};
+$("board").oncontextmenu = (e) => e.preventDefault();
 // Each file loads once here. A clone would load it again in Safari, because the server sends no-store.
 const sounds = Object.fromEntries(
   ["Move", "Capture", "Check", "GenericNotify"].map((name) => [
@@ -827,8 +863,11 @@ async function sendMove(move) {
   else if (boardData.correct) playSounds([boardData.solution]);
   $("move").value = "";
 }
-async function loadDrill() {
-  boardData = await api("drill", { index: drillIndex });
+async function loadDrill(index = drillIndex) {
+  const data = await api("drill", { index });
+  // The index moves only after the request, so a failed one leaves the board and the counter on the position the user can see (#474).
+  drillIndex = index;
+  boardData = data;
   drawBoard();
 }
 function chatMessage(text, user = false) {
@@ -847,6 +886,8 @@ $("username").oninput = $("site").onchange = () => {
   $("samplePanel").hidden = true;
   sampleUser = "";
 };
+// The browser cannot point at a wrong name in a closed section, so Fetch would seem to do nothing.
+$("otherUsername").oninvalid = () => ($("moreOptions").open = true);
 // A second account sends accounts, which builds the profile from games stored by sync; the server's error says when none are stored.
 $("analyseButton").onclick = () =>
   action(async () => {
@@ -1026,7 +1067,7 @@ $("hint").onclick = async () => {
     const { text, move } = await api("hint", { mode, index: drillIndex });
     if (shown !== position) return;
     if (!move) return toast(text);
-    drawArrow(move);
+    drawArrow(hintPath, move);
     $("hintText").textContent = text;
     if (mode === "drill") updateHint();
   } catch (e) {
@@ -1037,6 +1078,7 @@ $("newGame").onclick = () =>
   action(async () => {
     boardData = await api("play", { reset: true, color: $("color").value });
     replies = [];
+    setFlipped(false);
     drawBoard(moveSentence());
     playSounds(boardData.history.map((m) => m.san));
   });
@@ -1056,8 +1098,7 @@ $("modeButton").onclick = () =>
   });
 $("nextDrill").onclick = () =>
   action(async () => {
-    drillIndex = boardData.next ?? drillIndex;
-    await loadDrill();
+    await loadDrill(boardData.next ?? drillIndex);
   });
 $("reveal").onclick = () =>
   action(async () => {

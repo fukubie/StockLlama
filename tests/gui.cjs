@@ -106,6 +106,10 @@ const path = require("node:path");
         .querySelector("#engineNote")
         .textContent.includes("Stockfish ready"),
     );
+    // The home checks below cover the tools in More options as well (#266).
+    await page.evaluate(() => {
+      document.querySelector("#moreOptions").open = true;
+    });
     await scanA11y("home");
     // The landing card holds only the main action; the second account stays part of its form (#265).
     assert.deepEqual(
@@ -408,6 +412,78 @@ const path = require("node:path");
     assert.equal(await blockedSound.getAttribute("aria-pressed"), "false");
     assert.deepEqual(await shownIcon(blockedSound), ["off"]);
     await blocked.close();
+    // More options starts open only when there are saved players (#266).
+    const moreOptions = page.locator("#moreOptions");
+    const assertMoreOptions = async (open) => {
+      assert.equal(await moreOptions.evaluate((e) => e.open), open);
+      for (const id of [
+        "#otherSite",
+        "#otherUsername",
+        "#syncButton",
+        "#downloadGames",
+        "#importFile",
+        "#importButton",
+      ])
+        assert.equal(await page.locator(id).isVisible(), open, id);
+    };
+    let savedPlayers;
+    await page.route("**/api/state", async (route) => {
+      const response = await route.fetch();
+      const json = { ...(await response.json()), profiles: savedPlayers };
+      return route.fulfill({ response, json });
+    });
+    for (savedPlayers of [["practicepartner"], []]) {
+      await page.reload();
+      await page
+        .locator("#engineNote", { hasText: "Stockfish ready" })
+        .waitFor();
+      await assertMoreOptions(savedPlayers.length > 0);
+      assert.equal(
+        await page.locator("#loadButton").isVisible(),
+        savedPlayers.length > 0,
+      );
+    }
+    // The keyboard opens and closes it, right after the fetch button.
+    await page.locator("#learnButton").focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await assertMoreOptions(true);
+    await page.keyboard.press("Space");
+    await assertMoreOptions(false);
+    // A wrong second name in the closed section opens it, so the browser can show what to fix.
+    await page.locator("#username").fill("PracticePartner");
+    await page.locator("#otherUsername").evaluate((e) => {
+      e.value = "bad name!";
+    });
+    await page.locator("#learnButton").click();
+    await assertMoreOptions(true);
+    assert.equal(
+      await page.evaluate(() => document.activeElement.id),
+      "otherUsername",
+    );
+    await page.locator("#otherUsername").fill("");
+    // The first saved player opens it on the way back home, and closing it lasts after that.
+    const backHome = () =>
+      Promise.all([
+        page.waitForResponse("**/api/state"),
+        page.locator("#back").evaluate((e) => e.click()),
+      ]);
+    await moreOptions.locator("summary").click();
+    await assertMoreOptions(false);
+    savedPlayers = ["practicepartner"];
+    await backHome();
+    await page.locator("#loadButton").waitFor();
+    await assertMoreOptions(true);
+    await moreOptions.locator("summary").click();
+    savedPlayers = ["practicepartner", "sparringfriend"];
+    await backHome();
+    await page
+      .locator("#saved option")
+      .nth(1)
+      .waitFor({ state: "attached" });
+    await assertMoreOptions(false);
+    await moreOptions.locator("summary").click();
+    await page.unroute("**/api/state");
     // Set the viewport before opening each native dialog (#456).
     const dialogViewports = [
       { width: 320, height: 568 },
@@ -1750,11 +1826,11 @@ const path = require("node:path");
     await newGame(page);
     // Hint draws one arrow for the suggested move, and only on the position it was asked for (#433).
     const hintButton = page.locator("#hint");
-    const arrow = page.locator(".hint-arrow path[d]");
+    const arrow = page.locator(".hint-arrow path[d]:not(.drawn-arrow)");
     const hintText = () => page.locator("#hintText").textContent();
     // The squares under both ends, which also shows that the pointer reaches them.
-    const arrowSquares = () =>
-      arrow.evaluate((path) => {
+    const arrowSquares = (shape = arrow) =>
+      shape.evaluate((path) => {
         const tip = Number(path.getAttribute("d").match(/L(\S+) 0/)[1]);
         return [0, tip].map((x) => {
           const p = new DOMPoint(x, 0).matrixTransform(path.getScreenCTM());
@@ -1766,6 +1842,14 @@ const path = require("node:path");
     const assertNoArrow = async () => {
       assert.equal(await arrow.count(), 0);
       assert.equal(await hintText(), "");
+    };
+    // The right button draws the user's own arrow (#476).
+    const drawn = page.locator(".drawn-arrow[d]");
+    const rightDrag = async (from, to) => {
+      await page.mouse.move(...(await centre(page, from)));
+      await page.mouse.down({ button: "right" });
+      await page.mouse.move(...to, { steps: 5 });
+      await page.mouse.up({ button: "right" });
     };
     let suggestion, hintGate;
     await page.route("**/api/hint", async (route) => {
@@ -1794,7 +1878,64 @@ const path = require("node:path");
       await page
         .locator("#board")
         .screenshot({ path: `test-results/hint-${color}.png` });
+      // The user's arrow shows with the hint from both sides, and a new one replaces it.
+      for (const to of ["e4", "b5"]) {
+        await rightDrag("e2", await centre(page, to));
+        assert.deepEqual(await arrowSquares(drawn), ["e2", to]);
+        assert.deepEqual(await arrowSquares(), [
+          move.slice(0, 2),
+          move.slice(2),
+        ]);
+      }
+      await page
+        .locator("#board")
+        .screenshot({ path: `test-results/arrows-${color}.png` });
     }
+    // The arrow is its own colour, and drawing it selects and plays nothing.
+    const fill = (shape) => shape.evaluate((p) => getComputedStyle(p).fill);
+    assert.notEqual(await fill(drawn), await fill(arrow));
+    assert.equal(await selectedSquares.count(), 0);
+    assert.equal(await page.evaluate(() => boardData.history.length), 0);
+    // A left click clears it but keeps the hint. A release on the same square or off the board draws nothing.
+    await page.locator("[data-square=e5]").click();
+    assert.equal(await drawn.count(), 0);
+    assert.equal(await arrow.count(), 1);
+    await rightDrag("e2", await centre(page, "e2"));
+    await rightDrag("e2", [5, 5]);
+    // That press is forgotten, so a later one that starts off the board draws nothing either.
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(...(await centre(page, "e4")), { steps: 5 });
+    await page.mouse.up({ button: "right" });
+    assert.equal(await drawn.count(), 0);
+    // A left press drops an unfinished arrow, and a right press leaves a left drag alone.
+    for (const [first, second] of [
+      ["right", "left"],
+      ["left", "right"],
+    ]) {
+      await page.mouse.move(...(await centre(page, "e2")));
+      await page.mouse.down({ button: first });
+      await page.mouse.move(...(await centre(page, "e5")), { steps: 5 });
+      await page.mouse.down({ button: second });
+      assert.equal(await copy.count(), first === "left" ? 1 : 0);
+      await page.mouse.up({ button: second });
+      await page.mouse.up({ button: first });
+      assert.equal(await drawn.count(), 0);
+      assert.equal(await copy.count(), 0);
+      assert.equal(await selectedSquares.count(), 0);
+    }
+    // Only the board stops the browser menu.
+    const menuOpens = (selector) =>
+      page
+        .locator(selector)
+        .evaluate((el) =>
+          el.dispatchEvent(
+            new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+          ),
+        );
+    assert.equal(await menuOpens("[data-square=e2]"), false);
+    assert.equal(await menuOpens("#workStatus"), true);
+    await rightDrag("e2", await centre(page, "e4"));
+    assert.equal(await drawn.count(), 1);
     // Selecting a piece keeps the arrow, and dragging the piece under it plays the move.
     await page.locator("[data-square=g1]").click();
     assert.equal(await selectedSquares.getAttribute("data-square"), "g1");
@@ -1802,11 +1943,15 @@ const path = require("node:path");
     await drag("g1", "f3");
     await moved(page);
     await assertNoArrow();
+    // A change of position clears the user's arrow too.
+    await rightDrag("e2", await centre(page, "e4"));
+    assert.equal(await drawn.count(), 1);
     // An earlier position clears the arrow and has no hint.
     await hintButton.click();
     await arrow.waitFor();
     await listed.first().click();
     await assertNoArrow();
+    assert.equal(await drawn.count(), 0);
     assert.equal(await hintButton.isDisabled(), true);
     await listed.last().click();
     assert.equal(await hintButton.isDisabled(), false);
@@ -1831,6 +1976,85 @@ const path = require("node:path");
     await hintButton.click();
     await page.locator("#toast", { hasText: "Play" }).waitFor();
     await assertNoArrow();
+    // Flip board turns the board, its coordinates and both arrows, and a new game turns it back (#263).
+    const flipButton = page.getByRole("button", { name: "Flip board" });
+    const assertSide = async (bottom, pressed) => {
+      const shownSide = await page.evaluate(() => {
+        const edge = [...document.querySelectorAll("#board .square")].filter(
+          (_, i) => i % 8 === 0 || i >= 56,
+        );
+        return {
+          squares: edge.map((b) => b.dataset.square),
+          coords: edge.map((b) =>
+            getComputedStyle(b, "::before").content.replaceAll('"', ""),
+          ),
+        };
+      });
+      const files = [..."abcdefgh"],
+        ranks = [..."8765432"];
+      if (bottom === "black") {
+        files.reverse();
+        ranks.splice(0, 7, ..."1234567");
+      }
+      const last = bottom === "black" ? "8" : "1";
+      assert.deepEqual(shownSide, {
+        squares: [
+          ...ranks.map((rank) => files[0] + rank),
+          ...files.map((file) => file + last),
+        ],
+        coords: [...ranks, ...files],
+      });
+      assert.equal(
+        await flipButton.getAttribute("aria-pressed"),
+        String(pressed),
+      );
+    };
+    for (const [color, other, move] of [
+      ["black", "white", "g8f6"],
+      ["white", "black", "g1f3"],
+    ]) {
+      suggestion = move;
+      const ends = [move.slice(0, 2), move.slice(2)];
+      await page.locator("#color").selectOption(color);
+      await page.locator("#newGame").click();
+      await page.waitForFunction(
+        (c) =>
+          boardData.human === c && !document.body.hasAttribute("aria-busy"),
+        color,
+      );
+      await assertSide(color, false);
+      await hintButton.click();
+      await arrow.waitFor();
+      await rightDrag("e2", await centre(page, "b5"));
+      // Selected with the keyboard, because a left click clears the user's arrow.
+      await page.locator(`[data-square=${ends[0]}]`).press("Enter");
+      await flipButton.press("Enter");
+      await assertSide(other, true);
+      assert.equal(await focused(), "flipBoard");
+      assert.deepEqual(await arrowSquares(), ends);
+      assert.deepEqual(await arrowSquares(drawn), ["e2", "b5"]);
+      assert.equal(await selectedSquares.getAttribute("data-square"), ends[0]);
+      // The Tab stop stays on its square, and the arrow keys follow the screen.
+      await press("Shift+Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab");
+      assert.equal(await focused(), ends[0]);
+      await press("ArrowDown");
+      assert.equal(await focused(), color === "white" ? "g2" : "g7");
+      await page
+        .locator("#board")
+        .screenshot({ path: `test-results/flip-${color}.png` });
+    }
+    // The flip stays during the game, where a piece can still be dragged, and a second press ends it.
+    await drag("g1", "f3");
+    await moved(page);
+    await named("f3, white knight");
+    await assertSide("black", true);
+    await listed.first().click();
+    await assertSide("black", true);
+    await flipButton.click();
+    await assertSide("white", false);
+    await flipButton.click();
+    await newGame(page);
+    await assertSide("white", false);
     await page.unroute("**/api/hint");
     // Special moves are put into words. The replies are mocked because the engine's moves vary (#259).
     for (const [human, turn, outcome, sans, text] of [
@@ -2094,6 +2318,17 @@ const path = require("node:path");
     await idle();
     await page.unroute("**/api/drill");
     await openFirstDrill();
+    // Practice starts from White's side and keeps a flip until the mode changes (#263).
+    await assertSide("white", false);
+    await flipButton.click();
+    await openFirstDrill();
+    await assertSide("black", true);
+    await modeButton.click();
+    await idle();
+    await assertSide("white", false);
+    await modeButton.click();
+    await idle();
+    await assertSide("white", false);
     // Practice names no move until Hint is clicked (#437).
     const coachText = () => page.locator("#coachText").textContent();
     const assertNoHint = async () => {
@@ -2149,6 +2384,44 @@ const path = require("node:path");
         .querySelector("#workStatus")
         .textContent.startsWith("Engine preferred"),
     );
+    // A failed Next position leaves the board on the position the user can see, and Hint still asks
+    // about that position rather than the one the click could not load (#474).
+    const drillAsks = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/drill")) drillAsks.push(r.postDataJSON()?.index);
+    });
+    await openFirstDrill();
+    const shownIndex = drillAsks.at(-1);
+    // The next position is a different one, as it is whenever the profile holds more than one.
+    await page.evaluate((i) => {
+      boardData.next = i === 1 ? 0 : 1;
+    }, shownIndex);
+    const shownDrill = () =>
+      page.evaluate(() => ({
+        fen: boardData.fen,
+        counter: document.querySelector("#drillCount").textContent,
+        status: document.querySelector("#workStatus").textContent,
+      }));
+    const before = await shownDrill();
+    await page.route("**/api/drill", (route) =>
+      route.fulfill({ status: 500, json: { error: "Next failed" } }),
+    );
+    await page.locator("#nextDrill").click();
+    await page.locator("#toast", { hasText: "Next failed" }).waitFor();
+    await idle();
+    assert.deepEqual(await shownDrill(), before);
+    const [hintAsk] = await Promise.all([
+      page.waitForRequest("**/api/hint"),
+      hintButton.click(),
+    ]);
+    assert.equal(hintAsk.postDataJSON().index, shownIndex);
+    await idle();
+    await page.unroute("**/api/drill");
+    const [retryAsk] = await Promise.all([
+      page.waitForRequest("**/api/drill"),
+      page.locator("#nextDrill").click(),
+    ]);
+    assert.notEqual(retryAsk.postDataJSON().index, shownIndex);
     // The turning point label stays accessible and fits a narrow screen (#332).
     await scanA11y("drill");
     await page.setViewportSize({ width: 320, height: 844 });
