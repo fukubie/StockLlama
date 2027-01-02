@@ -104,6 +104,8 @@ dialog h2{margin-bottom:var(--space-1)}
 .tag{border-radius:20px;background:var(--surface-2);font-size:12px;padding:5px 10px}
 details summary{cursor:pointer}
 details{margin-top:14px}
+#moreOptions{margin:0}
+#moreOptions summary{padding:10px 0;margin-bottom:var(--space-1);font-weight:600}
 #workStatus{margin:var(--space-2) 0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #coachText{min-height:100px}
@@ -180,5 +182,5 @@ body:has(#home:not([hidden])) main{max-width:1280px}
 /* The columns already separate the two sides, so the rule before the tools is only needed in one column. */
 #home .entry-tools>.divider:first-child{display:none}
 #home>.footer{grid-column:1/-1}
-#home .entry-main>p,#home .entry-tools>p{max-width:66ch}
+#home .entry-main>p,#moreOptions>p{max-width:66ch}
 }

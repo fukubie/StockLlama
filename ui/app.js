@@ -160,6 +160,9 @@ async function refresh() {
   $("installEngine").textContent = update
     ? "Update Stockfish"
     : "Install Stockfish";
+  // Saved players open the section when they first appear. After that it stays as the user left it.
+  if ($("savedArea").hidden && state.profiles.length)
+    $("moreOptions").open = true;
   $("savedArea").hidden = !state.profiles.length;
   const old = $("saved").value;
   $("saved").replaceChildren(
@@ -830,6 +833,8 @@ $("username").oninput = $("site").onchange = () => {
   $("samplePanel").hidden = true;
   sampleUser = "";
 };
+// The browser cannot point at a wrong name in a closed section, so Fetch would seem to do nothing.
+$("otherUsername").oninvalid = () => ($("moreOptions").open = true);
 // A second account sends accounts, which builds the profile from games stored by sync; the server's error says when none are stored.
 $("analyseButton").onclick = () =>
   action(async () => {
