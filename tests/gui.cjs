@@ -1766,11 +1766,11 @@ const path = require("node:path");
     await newGame(page);
     // Hint draws one arrow for the suggested move, and only on the position it was asked for (#433).
     const hintButton = page.locator("#hint");
-    const arrow = page.locator(".hint-arrow path[d]");
+    const arrow = page.locator(".hint-arrow path[d]:not(.drawn-arrow)");
     const hintText = () => page.locator("#hintText").textContent();
     // The squares under both ends, which also shows that the pointer reaches them.
-    const arrowSquares = () =>
-      arrow.evaluate((path) => {
+    const arrowSquares = (shape = arrow) =>
+      shape.evaluate((path) => {
         const tip = Number(path.getAttribute("d").match(/L(\S+) 0/)[1]);
         return [0, tip].map((x) => {
           const p = new DOMPoint(x, 0).matrixTransform(path.getScreenCTM());
@@ -1782,6 +1782,14 @@ const path = require("node:path");
     const assertNoArrow = async () => {
       assert.equal(await arrow.count(), 0);
       assert.equal(await hintText(), "");
+    };
+    // The right button draws the user's own arrow (#476).
+    const drawn = page.locator(".drawn-arrow[d]");
+    const rightDrag = async (from, to) => {
+      await page.mouse.move(...(await centre(page, from)));
+      await page.mouse.down({ button: "right" });
+      await page.mouse.move(...to, { steps: 5 });
+      await page.mouse.up({ button: "right" });
     };
     let suggestion, hintGate;
     await page.route("**/api/hint", async (route) => {
@@ -1810,7 +1818,64 @@ const path = require("node:path");
       await page
         .locator("#board")
         .screenshot({ path: `test-results/hint-${color}.png` });
+      // The user's arrow shows with the hint from both sides, and a new one replaces it.
+      for (const to of ["e4", "b5"]) {
+        await rightDrag("e2", await centre(page, to));
+        assert.deepEqual(await arrowSquares(drawn), ["e2", to]);
+        assert.deepEqual(await arrowSquares(), [
+          move.slice(0, 2),
+          move.slice(2),
+        ]);
+      }
+      await page
+        .locator("#board")
+        .screenshot({ path: `test-results/arrows-${color}.png` });
     }
+    // The arrow is its own colour, and drawing it selects and plays nothing.
+    const fill = (shape) => shape.evaluate((p) => getComputedStyle(p).fill);
+    assert.notEqual(await fill(drawn), await fill(arrow));
+    assert.equal(await selectedSquares.count(), 0);
+    assert.equal(await page.evaluate(() => boardData.history.length), 0);
+    // A left click clears it but keeps the hint. A release on the same square or off the board draws nothing.
+    await page.locator("[data-square=e5]").click();
+    assert.equal(await drawn.count(), 0);
+    assert.equal(await arrow.count(), 1);
+    await rightDrag("e2", await centre(page, "e2"));
+    await rightDrag("e2", [5, 5]);
+    // That press is forgotten, so a later one that starts off the board draws nothing either.
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(...(await centre(page, "e4")), { steps: 5 });
+    await page.mouse.up({ button: "right" });
+    assert.equal(await drawn.count(), 0);
+    // A left press drops an unfinished arrow, and a right press leaves a left drag alone.
+    for (const [first, second] of [
+      ["right", "left"],
+      ["left", "right"],
+    ]) {
+      await page.mouse.move(...(await centre(page, "e2")));
+      await page.mouse.down({ button: first });
+      await page.mouse.move(...(await centre(page, "e5")), { steps: 5 });
+      await page.mouse.down({ button: second });
+      assert.equal(await copy.count(), first === "left" ? 1 : 0);
+      await page.mouse.up({ button: second });
+      await page.mouse.up({ button: first });
+      assert.equal(await drawn.count(), 0);
+      assert.equal(await copy.count(), 0);
+      assert.equal(await selectedSquares.count(), 0);
+    }
+    // Only the board stops the browser menu.
+    const menuOpens = (selector) =>
+      page
+        .locator(selector)
+        .evaluate((el) =>
+          el.dispatchEvent(
+            new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+          ),
+        );
+    assert.equal(await menuOpens("[data-square=e2]"), false);
+    assert.equal(await menuOpens("#workStatus"), true);
+    await rightDrag("e2", await centre(page, "e4"));
+    assert.equal(await drawn.count(), 1);
     // Selecting a piece keeps the arrow, and dragging the piece under it plays the move.
     await page.locator("[data-square=g1]").click();
     assert.equal(await selectedSquares.getAttribute("data-square"), "g1");
@@ -1818,11 +1883,15 @@ const path = require("node:path");
     await drag("g1", "f3");
     await moved(page);
     await assertNoArrow();
+    // A change of position clears the user's arrow too.
+    await rightDrag("e2", await centre(page, "e4"));
+    assert.equal(await drawn.count(), 1);
     // An earlier position clears the arrow and has no hint.
     await hintButton.click();
     await arrow.waitFor();
     await listed.first().click();
     await assertNoArrow();
+    assert.equal(await drawn.count(), 0);
     assert.equal(await hintButton.isDisabled(), true);
     await listed.last().click();
     assert.equal(await hintButton.isDisabled(), false);
