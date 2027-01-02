@@ -1585,6 +1585,66 @@ const path = require("node:path");
       ["Last move", 3],
     ])
       await assertStep(name, ply);
+    // The arrow keys, Home and End do the same from anywhere but a field or the board (#264).
+    const assertKey = async (key, ply, handled) => {
+      await page.evaluate(() =>
+        window.addEventListener(
+          "keydown",
+          (e) => (window.keyHandled = e.defaultPrevented),
+          { once: true },
+        ),
+      );
+      await page.keyboard.press(key);
+      assert.equal(
+        await listed.nth(ply).getAttribute("aria-current"),
+        "true",
+        key,
+      );
+      assert.equal(await boardPlacement(), game[ply].fen.split(" ")[0], key);
+      assert.equal(await page.evaluate(() => window.keyHandled), handled, key);
+    };
+    await page.evaluate(() => document.activeElement.blur());
+    for (const [key, ply, handled] of [
+      ["ArrowRight", 3, false],
+      ["ArrowLeft", 2, true],
+      ["Home", 0, true],
+      ["ArrowLeft", 0, false],
+      ["ArrowRight", 1, true],
+      ["Alt+ArrowRight", 1, false],
+      ["Control+End", 1, false],
+      ["Shift+ArrowLeft", 1, false],
+    ])
+      await assertKey(key, ply, handled);
+    const stepKeys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    // Typing a coach question or a move, or choosing a color, leaves the position alone.
+    await page.locator("#question").fill("Why");
+    for (const field of ["#question", "#move", "#color"]) {
+      await page.locator(field).focus();
+      for (const key of stepKeys) await assertKey(key, 1, false);
+    }
+    await page.locator("#question").fill("");
+    await page.locator("#color").selectOption("white");
+    // On the board the arrows move between squares.
+    await page.locator("[data-square=d4]").focus();
+    await assertKey("ArrowLeft", 1, true);
+    assert.equal(await focused(), "c4");
+    await assertKey("End", 1, false);
+    // An open dialog keeps its keys, even when nothing in it has the focus.
+    await page.locator("#openSettings").click();
+    await page.locator("#settingsDialog[open]").waitFor();
+    await page.evaluate(() => document.activeElement.blur());
+    for (const key of stepKeys) await assertKey(key, 1, false);
+    await page.locator("#closeSettings").click();
+    // The home screen scrolls as usual after leaving a game.
+    await page.evaluate(
+      () => (document.getElementById("room").hidden = true),
+    );
+    for (const key of stepKeys) await assertKey(key, 1, false);
+    await page.evaluate(
+      () => (document.getElementById("room").hidden = false),
+    );
+    await page.locator("#modeButton").focus();
+    await assertKey("End", 3, true);
     const said = await announced();
     plays.length = 0;
     // The keyboard opens the first position; every way to move is then blocked.

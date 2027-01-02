@@ -464,6 +464,23 @@ function stepTo(ply) {
   list.scrollTop =
     list.querySelector("[aria-current]").offsetTop - list.clientHeight / 2;
 }
+// The move bar's shortcuts. Fields and the board use these keys themselves.
+document.addEventListener("keydown", (e) => {
+  const id = {
+    ArrowLeft: "previousMove",
+    ArrowRight: "nextMove",
+    Home: "firstMove",
+    End: "lastMove",
+  }[e.key];
+  if (!id || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest("input, textarea, select, #board")) return;
+  if ($("room").hidden || $("moves").hidden) return;
+  if (document.querySelector("dialog[open]")) return;
+  const step = $(id).onclick; // Empty at the ends.
+  if (!step) return;
+  e.preventDefault();
+  step();
+});
 function drawBoard(announcement = "") {
   // After an undo, drop the replies to moves that were taken back.
   replies.splice(playedMoves().length + 1);
