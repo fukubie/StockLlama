@@ -2089,6 +2089,44 @@ const path = require("node:path");
         .querySelector("#workStatus")
         .textContent.startsWith("Engine preferred"),
     );
+    // A failed Next position leaves the board on the position the user can see, and Hint still asks
+    // about that position rather than the one the click could not load (#474).
+    const drillAsks = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/drill")) drillAsks.push(r.postDataJSON()?.index);
+    });
+    await openFirstDrill();
+    const shownIndex = drillAsks.at(-1);
+    // The next position is a different one, as it is whenever the profile holds more than one.
+    await page.evaluate((i) => {
+      boardData.next = i === 1 ? 0 : 1;
+    }, shownIndex);
+    const shownDrill = () =>
+      page.evaluate(() => ({
+        fen: boardData.fen,
+        counter: document.querySelector("#drillCount").textContent,
+        status: document.querySelector("#workStatus").textContent,
+      }));
+    const before = await shownDrill();
+    await page.route("**/api/drill", (route) =>
+      route.fulfill({ status: 500, json: { error: "Next failed" } }),
+    );
+    await page.locator("#nextDrill").click();
+    await page.locator("#toast", { hasText: "Next failed" }).waitFor();
+    await idle();
+    assert.deepEqual(await shownDrill(), before);
+    const [hintAsk] = await Promise.all([
+      page.waitForRequest("**/api/hint"),
+      hintButton.click(),
+    ]);
+    assert.equal(hintAsk.postDataJSON().index, shownIndex);
+    await idle();
+    await page.unroute("**/api/drill");
+    const [retryAsk] = await Promise.all([
+      page.waitForRequest("**/api/drill"),
+      page.locator("#nextDrill").click(),
+    ]);
+    assert.notEqual(retryAsk.postDataJSON().index, shownIndex);
     // The turning point label stays accessible and fits a narrow screen (#332).
     await scanA11y("drill");
     await page.setViewportSize({ width: 320, height: 844 });
