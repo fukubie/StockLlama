@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/notnil/chess"
 )
 
 // errorBody returns the error field of a JSON error response.
@@ -42,6 +44,7 @@ func TestBusyJobIsConflict(t *testing.T) {
 		{"/api/load", map[string]string{"username": "target"}},
 		{"/api/delete", map[string]string{"username": "target"}},
 		{"/api/hint", map[string]any{}},
+		{"/api/eval", map[string]string{"fen": chess.StartingPosition().String()}},
 		{"/api/coach", map[string]any{}},
 		{"/api/play", map[string]any{}},
 		{"/api/undo", map[string]any{}},
